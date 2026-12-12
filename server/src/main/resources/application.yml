@@ -1,0 +1,63 @@
+# 놓아봄 서버 설정. 개발 모드(dev)가 기본이다. 운영에서는 SPRING_PROFILES_ACTIVE=prod 와 아래 값들을 환경 변수로 바꾼다.
+spring:
+  application:
+    name: noahbom-server
+  profiles:
+    default: dev
+  datasource:
+    # 서버 폴더 안 data/ 에 H2 파일 DB를 만든다. 운영에서는 MySQL 등으로 바꾼다.
+    url: jdbc:h2:file:./data/noahbom;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password: ""
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  session:
+    timeout: 12h
+    jdbc:
+      initialize-schema: always
+  jackson:
+    default-property-inclusion: non_null
+  web:
+    resources:
+      # npm --prefix app run build 결과를 함께 서비스한다(한 주소로 시연할 때).
+      static-locations: classpath:/static/,file:${noahbom.web.dist}/
+  servlet:
+    multipart:
+      enabled: false
+
+server:
+  port: 8080
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+  error:
+    whitelabel:
+      enabled: false
+
+noahbom:
+  # 메일 속 링크가 가리킬 앱 주소. Vite 개발 서버를 쓰면 5173, 빌드해서 서버 하나로 띄우면 8080.
+  base-url: http://localhost:5173
+  web:
+    dist: ../app/dist
+  mail:
+    # log: 메일을 보내지 않고 서버 로그에 남김(개발). smtp: spring.mail.* 설정으로 실제 발송.
+    mode: log
+    from: "놓아봄 <no-reply@noahbom.local>"
+    dev-mailbox: false
+  limits:
+    rooms-per-user: 50
+    room-bytes: 524288
+    shares-per-room: 20
+  session:
+    remember-days: 30
+
+logging:
+  level:
+    org.hibernate.SQL: warn

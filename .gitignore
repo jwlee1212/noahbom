@@ -1,0 +1,5 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+/docs/개발용 테스트 계정.md

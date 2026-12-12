@@ -1,0 +1,36 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "noa-anim-test",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /private/tmp/claude-501/-Users-ijaeu--claude-spares-spare-HArADy/9f14a5a7-0c52-4ca5-b75f-9c06b75ad31c/scratchpad/site && exec python3 -m http.server 8765"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "/Users/ijaeu/Desktop/noahbom/app",
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "server",
+      "runtimeExecutable": "java",
+      "runtimeArgs": [
+        "-jar",
+        "/Users/ijaeu/Desktop/noahbom/server/target/noahbom-server-0.1.0.jar",
+        "--spring.datasource.url=jdbc:h2:file:/Users/ijaeu/Desktop/noahbom/server/data/noahbom;DB_CLOSE_ON_EXIT=FALSE",
+        "--noahbom.web.dist=/Users/ijaeu/Desktop/noahbom/app/dist"
+      ],
+      "port": 8080
+    }
+  ]
+}

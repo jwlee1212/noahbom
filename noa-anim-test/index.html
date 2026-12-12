@@ -1,0 +1,952 @@
+<meta charset="utf-8">
+<title>노아 움직임 테스트</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+/* Layout: the room is the hero (left), a narrow control rail on the right; below, a large stage and a short what-this-shows list. */
+:root{
+  --bg:#eef0f5;           /* cool grey with a navy bias, from the overalls */
+  --surface:#ffffff;
+  --surface-2:#f5f6fa;
+  --line:#d9dce7;
+  --fg:#232845;
+  --muted:#5d6385;
+  --navy:#3e4a7a;         /* overalls */
+  --tape:#f2b630;         /* tape measure */
+  --tape-ink:#3b2b00;
+  --bad:#d64034;
+  --frame:#e3e6ef;
+  --font-display:"Jua","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --font-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --r:12px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#161a2c;--surface:#1f2440;--surface-2:#262c4d;--line:#353c62;--fg:#eceefa;--muted:#a6abcb;
+  --navy:#9aa8e0;--tape:#f2b630;--tape-ink:#2a1f00;--bad:#ff6b5e;--frame:#12152a;color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#161a2c;--surface:#1f2440;--surface-2:#262c4d;--line:#353c62;--fg:#eceefa;--muted:#a6abcb;
+  --navy:#9aa8e0;--tape:#f2b630;--tape-ink:#2a1f00;--bad:#ff6b5e;--frame:#12152a;color-scheme:dark}
+
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.55}
+.wrap{max-width:1180px;margin:0 auto;padding-block:28px 56px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  display:flex;flex-direction:column;gap:28px}
+header{display:flex;flex-direction:column;gap:6px;max-width:68ch}
+h1,h2{font-family:var(--font-display);font-weight:400;text-wrap:balance;margin:0;letter-spacing:.01em}
+h1{font-size:clamp(28px,4vw,38px);line-height:1.15}
+h2{font-size:22px}
+header p{margin:0;color:var(--muted)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+@media (max-width:880px){.main{grid-template-columns:minmax(0,1fr)}}
+.room-card{display:flex;flex-direction:column;gap:10px;min-width:0}
+.room-frame{background:var(--frame);border-radius:var(--r);padding:14px;display:flex;justify-content:center}
+.room-frame svg{display:block;width:100%;height:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.room-frame.phone svg{width:343px;max-width:100%}
+.room-frame.phone{outline:2px dashed var(--line);outline-offset:-6px}
+.statusbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;color:var(--muted);font-size:14px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);color:var(--fg);
+  padding:4px 10px;border-radius:999px;font-weight:500}
+.chip .dot{width:8px;height:8px;border-radius:50%;background:var(--tape)}
+.chip.bad .dot{background:var(--bad)}
+.px{font-variant-numeric:tabular-nums}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:18px}
+.group{display:flex;flex-direction:column;gap:8px}
+.label{font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=range]{width:100%;accent-color:var(--navy)}
+.seg{display:flex;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:transparent;color:var(--fg);font:inherit;font-size:13.5px;padding:6px 8px;border-radius:7px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--navy);color:var(--surface)}
+.btn{border:1px solid var(--line);background:var(--surface-2);color:var(--fg);font:inherit;font-size:13.5px;padding:6px 11px;border-radius:9px;cursor:pointer}
+.btn:hover{border-color:var(--navy)}
+.btn.primary{background:var(--tape);border-color:var(--tape);color:var(--tape-ink);font-weight:600}
+button:focus-visible,input:focus-visible{outline:2px solid var(--tape);outline-offset:2px}
+.check{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.check input{width:16px;height:16px;accent-color:var(--navy)}
+.help{font-size:13px;color:var(--muted);margin:0}
+.readout{font-size:14px}
+.readout b{font-variant-numeric:tabular-nums}
+
+.stage-sec{display:flex;flex-direction:column;gap:12px}
+.stage-head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+.stage-head p{margin:0;color:var(--muted);max-width:60ch}
+.stage{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;display:flex;justify-content:center}
+.stage svg{width:100%;height:auto;display:block}
+.notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+@media (max-width:720px){.notes{grid-template-columns:minmax(0,1fr)}}
+.note{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;min-width:0}
+.note h3{margin:0 0 8px;font-size:15px}
+.note ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
+.note li{color:var(--fg)}
+.note li span{color:var(--muted)}
+
+/* room drawing */
+.furn{cursor:grab}
+.furn.held{cursor:grabbing}
+.furn .bad-ov,.furn .bad-badge{display:none}
+.furn.bad .bad-ov,.furn.bad .bad-badge{display:inline}
+.zone.bad .zone-fill{fill:rgba(214,64,52,.28);stroke:#d64034}
+.zone .bad-badge{display:none}
+.zone.bad .bad-badge{display:inline}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>노아 움직임 테스트</h1>
+    <p>방 안의 가구를 집어서 끌어 보세요. 노아가 가구 뒤에 나타나 밀고, 내려놓으면 쉬어요. 노아 크기와 화면 폭을 바꿔 가며 실제 화면에서 어색한 곳을 찾아보세요.</p>
+  </header>
+
+  <div class="main">
+    <section class="room-card" aria-label="방 미리보기">
+      <div class="room-frame" id="roomFrame">
+        <svg id="room" viewBox="-14 -62 368 380" role="img" aria-label="살짝 기울인 탑뷰로 그린 원룸. 가구를 끌어 옮길 수 있어요."></svg>
+      </div>
+      <div class="statusbar">
+        <span class="chip" id="status"><span class="dot"></span><span id="statusText">가구를 집어 끌어 보세요</span></span>
+        <span>지금 노아 키 <b class="px" id="pxNow">–</b> · 휴대폰에서는 약 <b class="px" id="pxPhone">–</b></span>
+      </div>
+    </section>
+
+    <aside class="panel" aria-label="테스트 설정">
+      <div class="group">
+        <label class="label" for="size">노아 크기</label>
+        <input type="range" id="size" min="20" max="90" step="1" value="40">
+        <div class="row">
+          <button class="btn" data-size="40" type="button">기획 기준 (작게)</button>
+          <button class="btn" data-size="70" type="button">크게</button>
+        </div>
+        <p class="help">침대 폭(100cm) 대비 노아 키 <b class="px" id="ratio">40</b>cm 정도예요.</p>
+      </div>
+
+      <div class="group">
+        <span class="label">미리보기 폭</span>
+        <div class="seg" id="segWidth" role="group" aria-label="미리보기 폭">
+          <button type="button" data-v="wide" aria-pressed="true">넓은 화면</button>
+          <button type="button" data-v="phone" aria-pressed="false">휴대폰 375px</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <span class="label">미는 방향이 바뀔 때</span>
+        <div class="seg" id="segTurn" role="group" aria-label="방향 전환 방식">
+          <button type="button" data-v="pop" aria-pressed="true">퐁</button>
+          <button type="button" data-v="slide" aria-pressed="false">미끄러지듯</button>
+          <button type="button" data-v="snap" aria-pressed="false">바로</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <span class="label">위·아래로 밀 때</span>
+        <div class="seg" id="segVert" role="group" aria-label="위아래로 밀 때 표현">
+          <button type="button" data-v="side" aria-pressed="true">옆모습으로</button>
+          <button type="button" data-v="hide" aria-pressed="false">숨기기</button>
+        </div>
+        <p class="help">앞·뒷모습 그림이 아직 없어서 옆모습을 대신 써요.</p>
+      </div>
+
+      <div class="group">
+        <span class="label">보기</span>
+        <label class="check"><input type="checkbox" id="optNoa" checked> 노아 보이기</label>
+        <label class="check"><input type="checkbox" id="optFx" checked> 땀방울·효과선</label>
+        <label class="check"><input type="checkbox" id="optSlow"> 느리게 보기 (0.3배)</label>
+      </div>
+    </aside>
+  </div>
+
+  <section class="stage-sec" aria-label="크게 보기">
+    <div class="stage-head">
+      <h2>크게 보기</h2>
+      <p>같은 동작을 크게 틀어 봐요. 방 안 크기와 번갈아 보면 작을 때 무엇이 뭉개지는지 알 수 있어요.</p>
+    </div>
+    <div class="row" id="stageBtns">
+      <button class="btn primary" type="button" data-act="seq">순서대로 보기</button>
+      <button class="btn" type="button" data-act="appear">퐁 등장</button>
+      <button class="btn" type="button" data-act="pushLight">가볍게 밀기</button>
+      <button class="btn" type="button" data-act="pushHeavy">끙끙 밀기</button>
+      <button class="btn" type="button" data-act="bump">벽에 멈칫</button>
+      <button class="btn" type="button" data-act="startle">깜짝 놀람</button>
+      <button class="btn" type="button" data-act="wipe">이마 닦기</button>
+      <button class="btn" type="button" data-act="wave">손 흔들기</button>
+    </div>
+    <div class="stage">
+      <svg id="stage" viewBox="-100 0 680 236" role="img" aria-label="노아와 협탁을 옆에서 본 무대"></svg>
+    </div>
+  </section>
+
+  <section class="notes">
+    <div class="note">
+      <h3>이 테스트로 확인할 수 있는 것</h3>
+      <ul>
+        <li>실제 크기에서 노아가 알아보이는지 <span>· 수염, 바느질, 털 질감이 남는지</span></li>
+        <li>포즈가 바뀌는 순간이 튀는지 <span>· 서기 ↔ 밀기 ↔ 이마 닦기</span></li>
+        <li>방향 전환 방식 세 가지의 느낌 차이</li>
+        <li>위·아래로 밀 때 옆모습이 얼마나 어색한지 <span>· 옷장 뒤에서는 가려져요</span></li>
+        <li>몸 전체를 통통 튀기고 찌그러뜨리는 것만으로 충분한지</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>이 테스트로는 볼 수 없는 것</h3>
+      <ul>
+        <li>팔·다리가 따로 움직이는 동작 <span>· 그림을 부위별로 나눠 다시 그려야 해요</span></li>
+        <li>걷는 발동작, 눈 깜빡임, 표정 바꾸기</li>
+        <li>앞모습·뒷모습으로 밀기</li>
+        <li>지금 손 흔들기는 몸 전체가 흔들려요. 팔만 흔들려면 팔 조각이 따로 있어야 해요.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const TAU = Math.PI * 2;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- pose sheet ----------
+   ow/oh: original pixel size of each cut-out (same scale across poses).
+   ax/ay: anchor inside the image, as a fraction of width/height.
+   wave & wipe anchor at the feet centre, push anchors at the front of the hands. */
+const STAND_OH = 546;
+const POSES = {
+  wave: { src: 'img/noa-wave.png', ow: 448, oh: 546, ax: 0.45, ay: 0.975 },
+  push: { src: 'img/noa-push.png', ow: 579, oh: 463, ax: 0.99, ay: 0.975 },
+  wipe: { src: 'img/noa-wipe.png', ow: 416, oh: 569, ax: 0.44, ay: 0.975 },
+};
+for (const k in POSES) { const i = new Image(); i.src = POSES[k].src; }
+
+const settings = { H: 40, turn: 'pop', vert: 'side', noa: true, fx: true, slow: false };
+
+/* ---------- Noa ---------- */
+class Noa {
+  constructor(parent) {
+    this.g = el('g', { class: 'noa' }, parent);
+    this.shadow = el('ellipse', { fill: '#3b2a1a', opacity: 0.18 }, this.g);
+    this.inner = el('g', {}, this.g);
+    this.imgs = {};
+    for (const k in POSES) {
+      this.imgs[k] = el('image', { href: POSES[k].src, preserveAspectRatio: 'none', style: 'display:none' }, this.inner);
+    }
+    this.fx = el('g', {}, this.inner);          // mirrors with Noa
+    this.fxWorld = el('g', {}, this.g);         // never mirrored
+    this.H = 40; this.x = 0; this.y = 0; this.flip = 1;
+    this.pose = 'wave'; this.mode = 'hidden';
+    this.alpha = 0; this.alphaTarget = 1;
+    this.off = { x: 0, y: 0 }; this.offTarget = { x: 0, y: 0 };
+    this.slide = { x: 0, y: 0 };
+    this.time = 0; this.phase = 0; this.sweatT = 0; this.wiggleT = 2;
+    this.push = { speed: 0, heavy: false, strain: false };
+    this.tweens = []; this.parts = [];
+    this.pop = 0; // 0 hidden .. 1 shown (driven by tweens)
+    this.g.style.display = 'none';
+    // effort lines (push, heavy)
+    this.effort = el('g', { stroke: '#3a2618', 'stroke-linecap': 'round', fill: 'none', opacity: 0 }, this.fx);
+    for (let i = 0; i < 3; i++) el('line', {}, this.effort);
+  }
+  dims(pose = this.pose) {
+    const p = POSES[pose]; const s = this.H / STAND_OH;
+    return { w: p.ow * s, h: p.oh * s, p };
+  }
+  setPose(pose) {
+    this.pose = pose;
+    for (const k in this.imgs) this.imgs[k].style.display = k === pose ? '' : 'none';
+    const { w, h, p } = this.dims();
+    const im = this.imgs[pose];
+    im.setAttribute('x', -p.ax * w); im.setAttribute('y', -p.ay * h);
+    im.setAttribute('width', w); im.setAttribute('height', h);
+    this.layoutEffort();
+  }
+  setSize(H) { this.H = H; this.setPose(this.pose); }
+  layoutEffort() {
+    const { w, h } = this.dims('push');
+    const lines = this.effort.children; const sw = Math.max(0.7, h * 0.018);
+    this.effort.setAttribute('stroke-width', sw);
+    const base = [[-0.24, -1.0, -0.27, -1.1], [-0.15, -0.98, -0.12, -1.09], [-0.07, -0.93, -0.0, -1.0]];
+    base.forEach((b, i) => {
+      lines[i].setAttribute('x1', b[0] * w); lines[i].setAttribute('y1', b[1] * h);
+      lines[i].setAttribute('x2', b[2] * w); lines[i].setAttribute('y2', b[3] * h);
+    });
+  }
+  tween(dur, fn, done) { this.tweens.push({ t: 0, dur, fn, done }); }
+  get visible() { return this.mode !== 'hidden'; }
+
+  show(pose, x, y, flip, mode, { pop = true } = {}) {
+    if (!settings.noa) return;
+    this.tweens = this.tweens.filter(t => !t.isPop);
+    this.setPose(pose); this.x = x; this.y = y; this.flip = flip; this.mode = mode;
+    this.slide.x = this.slide.y = 0;
+    this.g.style.display = '';
+    this.alpha = this.alphaTarget = 1;
+    if (pop) {
+      this.pop = 0;
+      const tw = { t: 0, dur: 0.28, isPop: true, fn: p => {
+        this.pop = p < 0.55 ? easeOut(p / 0.55) * 1.16 : p < 0.8 ? 1.16 - 0.22 * ((p - 0.55) / 0.25) : 0.94 + 0.06 * ((p - 0.8) / 0.2);
+      } };
+      this.tweens.push(tw);
+      this.puff();
+    } else this.pop = 1;
+  }
+  hide({ pop = true, dur = 0.18, done } = {}) {
+    if (this.mode === 'hidden') { done && done(); return; }
+    this.tweens = this.tweens.filter(t => !t.isPop);
+    const finish = () => { this.mode = 'hidden'; this.g.style.display = 'none'; this.clearParts(); done && done(); };
+    if (!pop) { finish(); return; }
+    this.mode = this.mode === 'push' ? 'push' : this.mode;
+    this.tweens.push({ t: 0, dur, isPop: true, fn: p => {
+      this.pop = p < 0.35 ? 1 + 0.1 * (p / 0.35) : 1.1 * Math.pow(1 - (p - 0.35) / 0.65, 2);
+    }, done: finish });
+  }
+  clearParts() { this.parts.forEach(pt => pt.el.remove()); this.parts = []; }
+
+  /* --- one-off reactions --- */
+  bump() {
+    const H = this.H;
+    this.tween(0.24, p => { this.joltX = -Math.sin(p * Math.PI) * H * 0.1; this.sq = 1 - Math.sin(p * Math.PI) * 0.06; });
+    if (!settings.fx) return;
+    const { h } = this.dims();
+    const g = el('g', { stroke: '#3a2618', 'stroke-linecap': 'round', 'stroke-width': Math.max(0.7, h * 0.018) }, this.fx);
+    const ls = [-35, 0, 35].map(a => el('line', {}, g));
+    this.addPart(g, 0.32, p => {
+      const r0 = h * (0.06 + 0.06 * p), r1 = r0 + h * 0.08 * (1 - p * 0.5);
+      [-35, 0, 35].forEach((a, i) => {
+        const c = Math.cos(a * Math.PI / 180), s = Math.sin(a * Math.PI / 180);
+        ls[i].setAttribute('x1', c * r0); ls[i].setAttribute('y1', -h * 0.5 + s * r0);
+        ls[i].setAttribute('x2', c * r1); ls[i].setAttribute('y2', -h * 0.5 + s * r1);
+      });
+      g.setAttribute('opacity', 1 - p);
+    });
+  }
+  hop(amount = 0.18, dur = 0.32) {
+    const H = this.H;
+    this.tween(dur, p => { this.hopX = 0; this.hopY2 = -Math.sin(p * Math.PI) * H * amount; this.sq = p > 0.85 ? 0.94 : 1; });
+  }
+  burst() { // yellow "!" ticks above the head, as on the character sheet
+    if (!settings.fx) return;
+    const { w, h, p } = this.dims();
+    const cx = this.pose === 'push' ? -0.2 * w : (0.3 - (p.ax - 0.45)) * w;
+    const cy = -h * 1.02;
+    const g = el('g', { stroke: '#f2b630', 'stroke-linecap': 'round', 'stroke-width': Math.max(1, h * 0.03) }, this.fx);
+    const ls = [0, 1, 2].map(() => el('line', {}, g));
+    this.addPart(g, 0.6, q => {
+      const k = q < 0.25 ? easeOut(q / 0.25) : 1;
+      [[-0.06, 0], [0.04, -0.03], [0.13, 0.03]].forEach((o, i) => {
+        const x = cx + o[0] * h, y = cy + o[1] * h;
+        const ang = [-100, -60, -25][i] * Math.PI / 180;
+        const len = h * 0.08 * k;
+        ls[i].setAttribute('x1', x); ls[i].setAttribute('y1', y);
+        ls[i].setAttribute('x2', x + Math.cos(ang) * len); ls[i].setAttribute('y2', y + Math.sin(ang) * len);
+      });
+      g.setAttribute('opacity', q > 0.6 ? 1 - (q - 0.6) / 0.4 : 1);
+    });
+  }
+  sweat(from) {
+    if (!settings.fx) return;
+    const { w, h } = this.dims();
+    const s = h * 0.065;
+    const d = el('path', { d: `M0 ${-s} C ${s * 0.55} ${-s * 0.2}, ${s * 0.55} ${s * 0.6}, 0 ${s * 0.6} C ${-s * 0.55} ${s * 0.6}, ${-s * 0.55} ${-s * 0.2}, 0 ${-s} Z`,
+      fill: '#bfe3f7', stroke: '#4d7fa1', 'stroke-width': Math.max(0.5, h * 0.008) }, this.fx);
+    let x, y, vx, vy;
+    if (from === 'wipe') { x = 0.02 * w; y = -0.72 * h; vx = -h * (0.6 + Math.random() * 0.3); vy = -h * 0.9; }
+    else { x = -0.36 * w; y = -0.92 * h; vx = -h * (0.5 + Math.random() * 0.5); vy = -h * (0.6 + Math.random() * 0.4); }
+    const g = h * 4.2;
+    this.addPart(d, 0.75, (p, dt) => {
+      vy += g * dt; x += vx * dt; y += vy * dt;
+      const ang = Math.atan2(vy, vx) * 180 / Math.PI + 90;
+      d.setAttribute('transform', `translate(${x},${y}) rotate(${ang})`);
+      d.setAttribute('opacity', p > 0.55 ? 1 - (p - 0.55) / 0.45 : 1);
+    });
+  }
+  puff() {
+    if (!settings.fx) return;
+    const H = this.H;
+    for (let i = 0; i < 4; i++) {
+      const dir = i < 2 ? -1 : 1; const k = i % 2;
+      const c = el('circle', { fill: '#f6eddc', stroke: '#9b7a5c', 'stroke-width': Math.max(0.5, H * 0.012) }, this.fxWorld);
+      const bx = (this.pose === 'push' ? -this.dims().w * 0.45 * this.flip : 0);
+      this.addPart(c, 0.42, p => {
+        const e = easeOut(p);
+        c.setAttribute('cx', bx + dir * H * (0.15 + 0.25 * e + k * 0.1));
+        c.setAttribute('cy', -H * (0.03 + k * 0.06) - e * H * 0.05);
+        c.setAttribute('r', H * (0.05 + 0.04 * e) * (1 - p * 0.6));
+        c.setAttribute('opacity', 1 - p);
+      });
+    }
+  }
+  addPart(node, life, fn) { this.parts.push({ el: node, t: 0, life, fn }); }
+
+  update(dt) {
+    if (this.mode === 'hidden' && !this.tweens.length) return;
+    this.time += dt;
+    this.joltX = 0; this.sq = 1; this.hopY2 = 0; this.rot = 0;
+    let sx = 1, sy = 1, hopY = 0, rot = 0, shakeX = 0;
+    const H = this.H;
+
+    if (this.mode === 'push') {
+      const { speed, heavy, strain } = this.push;
+      const moving = speed > 4;
+      if (moving && !reduceMotion) {
+        const f = (heavy ? 1.7 : 2.6) * clamp(speed / 70, 0.55, 1.5);
+        this.phase += dt * TAU * f;
+        const b = Math.abs(Math.sin(this.phase));
+        hopY -= b * H * (heavy ? 0.035 : 0.03);
+        const q = heavy ? 0.055 : 0.025, c = 0.5 + 0.5 * Math.cos(2 * this.phase);
+        sy *= 1 - q * c; sx *= 1 + q * 0.6 * c;
+        rot += heavy ? 3.5 : 1.5;
+      } else if (strain && heavy && !reduceMotion) {
+        shakeX = Math.sin(this.time * 55) * H * 0.008;
+        sy *= 0.97; sx *= 1.02; rot += 2.5;
+      }
+      const effortOn = settings.fx && heavy && (moving || strain);
+      this.effort.setAttribute('opacity', effortOn ? (0.55 + 0.45 * Math.abs(Math.sin(this.time * 9))) : 0);
+      if (effortOn) {
+        this.sweatT -= dt;
+        if (this.sweatT <= 0) { this.sweat('push'); this.sweatT = 0.4 + Math.random() * 0.35; }
+      }
+    } else {
+      this.effort.setAttribute('opacity', 0);
+    }
+    if (this.mode === 'stand' || this.mode === 'idle') {
+      if (!reduceMotion) { const b = Math.sin(this.time * TAU * 0.55); sy *= 1 + 0.014 * b; sx *= 1 - 0.007 * b; }
+    }
+    if (this.mode === 'idle' && !reduceMotion) {
+      this.wiggleT -= dt;
+      if (this.wiggleT <= 0) {
+        this.wiggleT = 3.6;
+        this.tween(0.95, p => { this.rot = 6 * Math.sin(p * Math.PI * 4) * (1 - p); });
+        this.burst();
+      }
+    }
+
+    // tweens
+    for (const tw of this.tweens) { tw.t += dt; tw.fn(clamp(tw.t / tw.dur, 0, 1)); }
+    const ended = this.tweens.filter(tw => tw.t >= tw.dur);
+    this.tweens = this.tweens.filter(tw => tw.t < tw.dur);
+    ended.forEach(tw => tw.done && tw.done());
+    if (this.mode === 'hidden') return;
+
+    sy *= this.sq; sx *= 2 - this.sq;
+    rot += this.rot;
+    hopY += this.hopY2;
+
+    // particles
+    for (const pt of this.parts) { pt.t += dt; pt.fn(clamp(pt.t / pt.life, 0, 1), dt); }
+    this.parts = this.parts.filter(pt => { if (pt.t >= pt.life) { pt.el.remove(); return false; } return true; });
+
+    // smoothing of world offset (startle step-back), alpha, slide
+    const k = 1 - Math.exp(-dt / 0.09);
+    this.off.x += (this.offTarget.x - this.off.x) * k;
+    this.off.y += (this.offTarget.y - this.off.y) * k;
+    this.alpha += (this.alphaTarget - this.alpha) * (1 - Math.exp(-dt / 0.08));
+    const ks = Math.exp(-dt / 0.085);
+    this.slide.x *= ks; this.slide.y *= ks;
+
+    const X = this.x + this.off.x + this.slide.x, Y = this.y + this.off.y + this.slide.y;
+    this.g.setAttribute('transform', `translate(${X.toFixed(2)},${Y.toFixed(2)})`);
+    this.g.setAttribute('opacity', this.alpha.toFixed(3));
+    const P = this.pop;
+    this.inner.setAttribute('transform',
+      `scale(${(this.flip * P).toFixed(4)},${P.toFixed(4)}) translate(${(this.joltX + shakeX).toFixed(2)},${hopY.toFixed(2)}) rotate(${rot.toFixed(2)}) scale(${sx.toFixed(4)},${sy.toFixed(4)})`);
+    this.fxWorld.setAttribute('transform', '');
+    const { w } = this.dims();
+    const scx = this.pose === 'push' ? -w * 0.45 * this.flip : 0;
+    this.shadow.setAttribute('cx', scx);
+    this.shadow.setAttribute('cy', 0);
+    this.shadow.setAttribute('rx', w * (this.pose === 'push' ? 0.42 : 0.36) * P * (1 + hopY / H));
+    this.shadow.setAttribute('ry', H * 0.06 * P);
+  }
+}
+
+/* ---------- room ---------- */
+const svg = document.getElementById('room');
+const ROOM = { w: 340, h: 300 };
+const DOOR = { hx: 140, hy: 300, r: 80 };
+
+const defs = el('defs', {}, svg);
+const pat = el('pattern', { id: 'planks', width: 340, height: 22, patternUnits: 'userSpaceOnUse' }, defs);
+el('rect', { width: 340, height: 22, fill: '#e9c99a' }, pat);
+el('line', { x1: 0, y1: 21.5, x2: 340, y2: 21.5, stroke: '#d6b07c', 'stroke-width': 1 }, pat);
+el('line', { x1: 96, y1: 0, x2: 96, y2: 22, stroke: '#dcb886', 'stroke-width': 1 }, pat);
+el('line', { x1: 250, y1: 0, x2: 250, y2: 22, stroke: '#dcb886', 'stroke-width': 1 }, pat);
+
+const floorLayer = el('g', {}, svg);
+// back wall face
+el('rect', { x: -10, y: -52, width: 360, height: 52, fill: '#efe7da' }, floorLayer);
+el('rect', { x: -10, y: -6, width: 360, height: 6, fill: '#d9ccb7' }, floorLayer);
+// window
+el('rect', { x: 196, y: -44, width: 76, height: 30, rx: 3, fill: '#cfe6f2', stroke: '#8e7a66', 'stroke-width': 2 }, floorLayer);
+el('line', { x1: 234, y1: -44, x2: 234, y2: -14, stroke: '#8e7a66', 'stroke-width': 2 }, floorLayer);
+// floor
+el('rect', { x: 0, y: 0, width: ROOM.w, height: ROOM.h, fill: 'url(#planks)' }, floorLayer);
+// rug
+el('rect', { x: 128, y: 118, width: 112, height: 84, rx: 10, fill: '#c7d0e6', stroke: '#a8b4d4', 'stroke-width': 3 }, floorLayer);
+// door swing zone
+const zone = el('g', { class: 'zone' }, floorLayer);
+el('path', { class: 'zone-fill', d: `M${DOOR.hx} ${DOOR.hy} L${DOOR.hx} ${DOOR.hy - DOOR.r} A ${DOOR.r} ${DOOR.r} 0 0 1 ${DOOR.hx + DOOR.r} ${DOOR.hy} Z`,
+  fill: 'rgba(255,255,255,.28)', stroke: '#a88d70', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }, zone);
+el('line', { x1: DOOR.hx, y1: DOOR.hy, x2: DOOR.hx, y2: DOOR.hy - DOOR.r, stroke: '#8a6a4c', 'stroke-width': 3, 'stroke-linecap': 'round' }, zone);
+const zb = el('g', { class: 'bad-badge', transform: `translate(${DOOR.hx + 30},${DOOR.hy - 30})` }, zone);
+el('circle', { r: 9, fill: '#d64034' }, zb);
+el('path', { d: 'M-3.5 -3.5 L3.5 3.5 M3.5 -3.5 L-3.5 3.5', stroke: '#fff', 'stroke-width': 2.2, 'stroke-linecap': 'round' }, zb);
+// walls (tops)
+const WALL = '#5a5874';
+el('rect', { x: -12, y: -60, width: 364, height: 9, rx: 2, fill: WALL }, floorLayer);
+el('rect', { x: -12, y: -60, width: 10, height: 372, rx: 2, fill: WALL }, floorLayer);
+el('rect', { x: 342, y: -60, width: 10, height: 372, rx: 2, fill: WALL }, floorLayer);
+el('rect', { x: -12, y: 302, width: DOOR.hx + 12, height: 10, rx: 2, fill: WALL }, floorLayer);
+el('rect', { x: DOOR.hx + DOOR.r, y: 302, width: 352 - DOOR.hx - DOOR.r, height: 10, rx: 2, fill: WALL }, floorLayer);
+el('rect', { x: -10, y: -51, width: 8, height: 51, fill: '#e2d8c8' }, floorLayer);
+el('rect', { x: 342, y: -51, width: 8, height: 51, fill: '#e2d8c8' }, floorLayer);
+
+const objLayer = el('g', {}, svg);
+
+const FURN = [
+  { id: 'bed', name: '침대', kind: 'bed', x: 6, y: 8, w: 100, d: 200, fh: 14, heavy: true },
+  { id: 'nightstand', name: '협탁', kind: 'nightstand', x: 112, y: 6, w: 44, d: 40, fh: 22, heavy: false },
+  { id: 'wardrobe', name: '옷장', kind: 'wardrobe', x: 246, y: 4, w: 90, d: 58, fh: 40, heavy: true },
+  { id: 'chair', name: '의자', kind: 'chair', x: 252, y: 150, w: 44, d: 44, fh: 12, heavy: false },
+  { id: 'desk', name: '책상', kind: 'desk', x: 214, y: 204, w: 120, d: 60, fh: 16, heavy: false },
+];
+
+function drawFurniture(f) {
+  const g = el('g', { class: 'furn' }, objLayer);
+  const shadow = el('rect', { x: 2, y: 3, width: f.w, height: f.d, rx: 4, fill: '#3b2a1a', opacity: 0.16 }, g);
+  const body = el('g', {}, g);
+  const { w, d, fh } = f;
+  const top = -fh;
+  const R = (x, y, ww, hh, attrs) => el('rect', Object.assign({ x, y, width: ww, height: hh }, attrs), body);
+  if (f.kind === 'bed') {
+    R(0, d - fh, w, fh, { rx: 3, fill: '#9c6b42' });
+    R(0, top, w, d, { rx: 6, fill: '#c48a55' });
+    R(4, top + 4, w - 8, d - 8, { rx: 5, fill: '#f6efe3' });
+    R(14, top + 10, w - 28, 26, { rx: 9, fill: '#fffaf2', stroke: '#d8cbb6', 'stroke-width': 1.2 });
+    R(4, top + 62, w - 8, d - 66, { rx: 5, fill: '#7f93c4' });
+    R(4, top + 62, w - 8, 12, { rx: 4, fill: '#9cadd6' });
+  } else if (f.kind === 'wardrobe') {
+    R(0, d - fh, w, fh, { rx: 2, fill: '#a26e43' });
+    el('line', { x1: w / 2, y1: d - fh + 3, x2: w / 2, y2: d - 3, stroke: '#7d5232', 'stroke-width': 1.4 }, body);
+    el('circle', { cx: w / 2 - 5, cy: d - fh / 2, r: 2, fill: '#f2d7a8' }, body);
+    el('circle', { cx: w / 2 + 5, cy: d - fh / 2, r: 2, fill: '#f2d7a8' }, body);
+    R(0, top, w, d, { rx: 4, fill: '#c98f5a' });
+    R(5, top + 5, w - 10, d - 10, { rx: 3, fill: 'none', stroke: '#dba876', 'stroke-width': 1.4 });
+  } else if (f.kind === 'desk') {
+    R(0, d - fh, w, fh, { rx: 2, fill: '#b67e4c' });
+    R(w - 42, d - fh + 3, 36, fh - 6, { rx: 2, fill: '#c99460', stroke: '#8f603a', 'stroke-width': 1 });
+    el('circle', { cx: w - 24, cy: d - fh / 2, r: 1.8, fill: '#f2d7a8' }, body);
+    R(0, top, w, d, { rx: 4, fill: '#dca869' });
+    R(22, top + 12, 38, 26, { rx: 3, fill: '#4a5172' });
+    R(25, top + 15, 32, 18, { rx: 2, fill: '#7d88b5' });
+    el('circle', { cx: 92, cy: top + 24, r: 6, fill: '#f6efe3', stroke: '#b8a58c', 'stroke-width': 1 }, body);
+  } else if (f.kind === 'chair') {
+    R(0, d - fh, w, fh, { rx: 3, fill: '#4d5a8a' });
+    R(0, top, w, d, { rx: 9, fill: '#6f7fb8' });
+    R(3, top - 4, w - 6, 11, { rx: 5, fill: '#3f4a77' });
+  } else if (f.kind === 'nightstand') {
+    R(0, d - fh, w, fh, { rx: 2, fill: '#d48b35' });
+    el('line', { x1: 3, y1: d - fh / 2, x2: w - 3, y2: d - fh / 2, stroke: '#a8661f', 'stroke-width': 1.2 }, body);
+    el('circle', { cx: w / 2, cy: d - fh * 0.75, r: 1.8, fill: '#fbe2b4' }, body);
+    el('circle', { cx: w / 2, cy: d - fh * 0.25, r: 1.8, fill: '#fbe2b4' }, body);
+    R(0, top, w, d, { rx: 4, fill: '#eaa44c' });
+    el('circle', { cx: w / 2, cy: top + d / 2, r: 9, fill: '#fff1c9', stroke: '#c9a46a', 'stroke-width': 1.2 }, body);
+  }
+  el('rect', { class: 'bad-ov', x: 0, y: top, width: w, height: d + fh, rx: 4, fill: 'rgba(214,64,52,.26)', stroke: '#d64034', 'stroke-width': 2, 'stroke-dasharray': '5 3' }, body);
+  const badge = el('g', { class: 'bad-badge', transform: `translate(${w / 2},${top + d / 2})` }, body);
+  el('circle', { r: 9, fill: '#d64034' }, badge);
+  el('path', { d: 'M-3.5 -3.5 L3.5 3.5 M3.5 -3.5 L-3.5 3.5', stroke: '#fff', 'stroke-width': 2.2, 'stroke-linecap': 'round' }, badge);
+  f.g = g; f.body = body; f.shadowEl = shadow; f.lift = 0; f.liftTarget = 0;
+  g.addEventListener('pointerdown', e => grab(e, f));
+}
+FURN.forEach(drawFurniture);
+const noa = new Noa(objLayer);
+
+function placeFurniture(f) {
+  f.g.setAttribute('transform', `translate(${f.x.toFixed(2)},${f.y.toFixed(2)})`);
+  f.body.setAttribute('transform', `translate(0,${(-f.lift).toFixed(2)})`);
+  f.shadowEl.setAttribute('opacity', (0.16 + f.lift * 0.02).toFixed(3));
+  f.shadowEl.setAttribute('x', 2 + f.lift * 0.6);
+  f.shadowEl.setAttribute('y', 3 + f.lift * 0.8);
+}
+FURN.forEach(placeFurniture);
+
+/* ---------- interaction ---------- */
+const S = {
+  held: null, grabDX: 0, grabDY: 0, want: { x: 0, y: 0 }, prevWant: null, prevPos: null,
+  pv: { x: 0, y: 0 }, fv: { x: 0, y: 0 }, dir: null, clampX: false, clampY: false,
+  overlap: false, lastTouch: performance.now() / 1000, hideTimer: null, status: '', statusBad: false,
+};
+let simNow = 0;
+
+function svgPoint(e) {
+  const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  return pt.matrixTransform(svg.getScreenCTM().inverse());
+}
+function grab(e, f) {
+  e.preventDefault();
+  svg.setPointerCapture(e.pointerId);
+  const p = svgPoint(e);
+  S.held = f; S.grabDX = p.x - f.x; S.grabDY = p.y - f.y;
+  S.want = { x: f.x, y: f.y }; S.prevWant = { ...S.want }; S.prevPos = { x: f.x, y: f.y };
+  S.pv = { x: 0, y: 0 }; S.fv = { x: 0, y: 0 }; S.trail = [];
+  S.overlap = false; noa.offTarget = { x: 0, y: 0 }; noa.alphaTarget = 1;
+  f.liftTarget = 4; f.g.classList.add('held');
+  cancelSched('room');
+  const startDir = (f.x + f.w / 2 < ROOM.w / 2) ? 'left' : 'right';
+  S.dir = startDir;
+  const go = () => {
+    if (S.held !== f) return;
+    const t = noaTarget(f, S.dir);
+    noa.show('push', t.x, t.y, t.flip, 'push');
+    noa.push.heavy = f.heavy;
+  };
+  if (noa.visible) noa.hide({ dur: 0.12, done: go }); else go();
+}
+svg.addEventListener('pointermove', e => {
+  if (!S.held) return;
+  const p = svgPoint(e);
+  S.want = { x: p.x - S.grabDX, y: p.y - S.grabDY };
+});
+function release() {
+  const f = S.held; if (!f) return;
+  S.held = null; f.g.classList.remove('held');
+  f.liftTarget = 0; f.landing = 0;
+  S.lastTouch = simNow;
+  noa.offTarget = { x: 0, y: 0 }; noa.alphaTarget = 1;
+  if (!noa.visible) { setStatus('가구를 집어 끌어 보세요'); return; }
+  // stand-up reaction next to the furniture
+  const dir = S.dir;
+  let x = noa.x, y = noa.y, flip = noa.flip;
+  const H = noa.H;
+  if (dir === 'right') x = f.x - H * 0.42;
+  else if (dir === 'left') x = f.x + f.w + H * 0.42;
+  else if (dir === 'up') { y = f.y + f.d + H * 0.12; x = f.x + f.w / 2 - H * 0.3; }
+  else { y = f.y - 2; x = f.x + f.w / 2 - H * 0.3; }
+  x = clamp(x, H * 0.3, ROOM.w - H * 0.3);
+  noa.mode = 'stand';
+  if (f.heavy) {
+    noa.setPose('wipe'); noa.x = x; noa.y = y; noa.flip = flip;
+    noa.tween(0.32, p => { noa.sq = p < 0.4 ? 1 - 0.12 * (p / 0.4) : 0.88 + 0.12 * easeOut((p - 0.4) / 0.6) + Math.sin((p - 0.4) / 0.6 * Math.PI) * 0.05; });
+    sched('room', 0.25, () => noa.sweat('wipe'));
+    setStatus('이마를 닦는 중');
+    sched('room', 1.5, () => { noa.hide(); setStatus('가구를 집어 끌어 보세요'); });
+  } else {
+    noa.setPose('wave'); noa.x = x; noa.y = y; noa.flip = flip;
+    noa.hop(0.16, 0.3); noa.burst();
+    setStatus('가볍게 내려놓음');
+    sched('room', 1.0, () => { noa.hide(); setStatus('가구를 집어 끌어 보세요'); });
+  }
+}
+svg.addEventListener('pointerup', release);
+svg.addEventListener('pointercancel', release);
+
+function noaTarget(f, dir) {
+  const H = noa.H;
+  if (dir === 'right') return { x: f.x - 0.5, y: f.y + Math.min(f.d * 0.62, f.d - 6), flip: 1 };
+  if (dir === 'left') return { x: f.x + f.w + 0.5, y: f.y + Math.min(f.d * 0.62, f.d - 6), flip: -1 };
+  if (dir === 'up') return { x: f.x + f.w * 0.5 + H * 0.2, y: f.y + f.d + H * 0.1, flip: 1 };
+  return { x: f.x + f.w * 0.5 + H * 0.2, y: f.y - 1, flip: 1 }; // down: behind the furniture
+}
+function josa(word, withFinal, without) {
+  const c = word.charCodeAt(word.length - 1) - 0xAC00;
+  return c >= 0 && c <= 11171 && c % 28 !== 0 ? withFinal : without;
+}
+function setStatus(t, bad = false) {
+  if (t === S.status && bad === S.statusBad) return;
+  S.status = t; S.statusBad = bad;
+  document.getElementById('statusText').textContent = t;
+  document.getElementById('status').classList.toggle('bad', bad);
+}
+
+/* overlap tests */
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.d - 0.5 && b.y < a.y + a.d - 0.5;
+}
+function rectHitsDoor(a) {
+  const qx0 = DOOR.hx, qx1 = DOOR.hx + DOOR.r, qy0 = DOOR.hy - DOOR.r, qy1 = DOOR.hy;
+  const x0 = Math.max(a.x, qx0), x1 = Math.min(a.x + a.w, qx1), y0 = Math.max(a.y, qy0), y1 = Math.min(a.y + a.d, qy1);
+  if (x0 >= x1 || y0 >= y1) return false;
+  const cx = clamp(DOOR.hx, x0, x1), cy = clamp(DOOR.hy, y0, y1);
+  return Math.hypot(cx - DOOR.hx, cy - DOOR.hy) < DOOR.r - 0.5;
+}
+
+/* sim-time scheduler (respects slow motion) */
+const queue = [];
+function sched(tag, delay, fn) { queue.push({ tag, at: simNow + delay, fn }); }
+function cancelSched(tag) { for (let i = queue.length - 1; i >= 0; i--) if (queue[i].tag === tag) queue.splice(i, 1); }
+function runQueue() {
+  for (let i = 0; i < queue.length; i++) {
+    if (queue[i].at <= simNow) { const q = queue.splice(i, 1)[0]; i--; q.fn(); }
+  }
+}
+
+const IDLE_SPOTS = [[34, 286], [318, 288], [180, 112], [300, 120], [60, 250], [200, 286]];
+function idleSpot() {
+  const H = noa.H;
+  for (const [x, y] of IDLE_SPOTS) {
+    const box = { x: x - H * 0.3, y: y - H * 0.12, w: H * 0.6, d: H * 0.14 };
+    if (FURN.some(f => rectsOverlap(box, f)) || rectHitsDoor(box)) continue;
+    return { x, y, flip: x < ROOM.w / 2 ? 1 : -1 };
+  }
+  return null;
+}
+
+function updateRoom(dt) {
+  const f = S.held;
+  if (f) {
+    const nx = clamp(S.want.x, 0, ROOM.w - f.w), ny = clamp(S.want.y, 0, ROOM.h - f.d);
+    const cx = nx !== S.want.x, cy = ny !== S.want.y;
+    f.x = nx; f.y = ny;
+    const a = 1 - Math.exp(-dt / 0.08);
+    if (dt > 0) {
+      S.pv.x += ((S.want.x - S.prevWant.x) / dt - S.pv.x) * a;
+      S.pv.y += ((S.want.y - S.prevWant.y) / dt - S.pv.y) * a;
+      S.fv.x += ((f.x - S.prevPos.x) / dt - S.fv.x) * a;
+      S.fv.y += ((f.y - S.prevPos.y) / dt - S.fv.y) * a;
+    }
+    S.prevWant = { ...S.want }; S.prevPos = { x: f.x, y: f.y };
+
+    // direction from where the pointer went over the last ~0.3s, with hysteresis
+    S.trail.push({ t: simNow, x: S.want.x, y: S.want.y });
+    while (S.trail.length > 2 && simNow - S.trail[0].t > 0.3) S.trail.shift();
+    const o = S.trail[0];
+    const ddx = S.want.x - o.x, ddy = S.want.y - o.y;
+    const ax = Math.abs(ddx), ay = Math.abs(ddy);
+    let dir = S.dir;
+    if (Math.hypot(ax, ay) > 2.5) {
+      if (ax > ay * 1.25) dir = ddx > 0 ? 'right' : 'left';
+      else if (ay > ax * 1.25) dir = ddy > 0 ? 'down' : 'up';
+    }
+    const vertical = d => d === 'up' || d === 'down';
+    if (dir !== S.dir) {
+      const old = S.dir; S.dir = dir;
+      const t = noaTarget(f, dir);
+      if (settings.vert === 'hide' && vertical(dir)) {
+        noa.hide({ dur: 0.12 });
+      } else if (settings.vert === 'hide' && vertical(old) && !noa.visible) {
+        noa.show('push', t.x, t.y, t.flip, 'push');
+      } else if (settings.turn === 'pop') {
+        noa.hide({ dur: 0.1, done: () => { if (S.held === f) { const t2 = noaTarget(f, S.dir); noa.show('push', t2.x, t2.y, t2.flip, 'push'); } } });
+      } else if (settings.turn === 'slide' && noa.visible) {
+        noa.slide.x += noa.x - t.x; noa.slide.y += noa.y - t.y;
+        noa.x = t.x; noa.y = t.y;
+        const from = noa.flip; noa.flip = t.flip;
+        if (from !== t.flip) noa.tween(0.16, p => { noa.sq = 1 - Math.sin(p * Math.PI) * 0.08; });
+      } else if (noa.visible) {
+        noa.x = t.x; noa.y = t.y; noa.flip = t.flip;
+      }
+    }
+    if (noa.visible && noa.mode === 'push') {
+      const t = noaTarget(f, S.dir);
+      noa.x = t.x; noa.y = t.y; noa.flip = t.flip;
+      const speed = Math.hypot(S.fv.x, S.fv.y);
+      noa.push.speed = speed; noa.push.heavy = f.heavy;
+      const intent = Math.hypot(S.pv.x, S.pv.y);
+      noa.push.strain = true;
+      // wall bump: newly clamped on the axis we're pushing along
+      const hitX = cx && (S.dir === 'left' || S.dir === 'right');
+      const hitY = cy && vertical(S.dir);
+      if ((hitX && !S.clampX) || (hitY && !S.clampY)) { if (intent > 20) noa.bump(); }
+    }
+    S.clampX = cx; S.clampY = cy;
+
+    // overlaps
+    const hits = FURN.filter(o => o !== f && rectsOverlap(f, o));
+    const door = rectHitsDoor(f);
+    const over = hits.length > 0 || door;
+    if (over && !S.overlap && noa.visible) {
+      noa.burst(); noa.hop(0.2, 0.3);
+      const back = noa.H * 0.4;
+      const v = { right: [-back, 0], left: [back, 0], up: [0, back], down: [0, -back] }[S.dir];
+      noa.offTarget = { x: v[0], y: v[1] };
+      noa.alphaTarget = 0.4;
+    } else if (!over && S.overlap) {
+      noa.offTarget = { x: 0, y: 0 }; noa.alphaTarget = 1;
+    }
+    S.overlap = over;
+    const n = f.name;
+    if (over) setStatus(door ? '방문 여는 자리와 겹쳐요' : `${hits[0].name}${josa(hits[0].name, '과', '와')} 겹쳐요`, true);
+    else if (!noa.visible) setStatus(`${n} 옮기는 중`);
+    else if ((cx || cy) && Math.hypot(S.fv.x, S.fv.y) < 4) setStatus('벽에 막혀 멈칫');
+    else setStatus(f.heavy ? `무거운 ${n}${josa(n, '을', '를')} 끙끙 미는 중` : `가벼운 ${n}${josa(n, '을', '를')} 미는 중`);
+  }
+
+  // overlap visuals for every piece
+  let doorBad = false;
+  FURN.forEach(a => {
+    const bad = FURN.some(b => b !== a && rectsOverlap(a, b)) || rectHitsDoor(a);
+    a.g.classList.toggle('bad', bad);
+    if (rectHitsDoor(a)) doorBad = true;
+  });
+  zone.classList.toggle('bad', doorBad);
+
+  // lift / land
+  FURN.forEach(a => {
+    if (a.landing !== undefined && a.liftTarget === 0 && a.lift <= 0.2 && a.landing < 1) {
+      a.landing = Math.min(1, a.landing + dt / 0.22);
+      a.lift = -Math.sin(a.landing * Math.PI) * 1.2;
+    } else {
+      a.lift += (a.liftTarget - a.lift) * (1 - Math.exp(-dt / 0.06));
+    }
+    placeFurniture(a);
+  });
+
+  // idle
+  if (!S.held && !noa.visible && settings.noa && !reduceMotion && simNow - S.lastTouch > 6) {
+    const sp = idleSpot();
+    if (sp) { noa.show('wave', sp.x, sp.y, sp.flip, 'idle'); noa.wiggleT = 1.4; setStatus('방 구석에서 쉬는 중'); }
+    S.lastTouch = simNow;
+  }
+
+  // depth sort: things whose floor line is lower draw later
+  const items = FURN.map(a => ({ key: a.y + a.d, node: a.g }));
+  if (noa.visible) items.push({ key: noa.y + noa.off.y + noa.slide.y + 0.01, node: noa.g });
+  items.sort((p, q) => p.key - q.key);
+  const cur = Array.from(objLayer.children);
+  let same = true;
+  for (let i = 0, j = 0; i < items.length; i++) {
+    while (j < cur.length && cur[j].style.display === 'none' && cur[j] !== items[i].node) j++;
+    if (cur[j] !== items[i].node) { same = false; break; }
+    j++;
+  }
+  if (!same) items.forEach(it => objLayer.appendChild(it.node));
+}
+
+/* ---------- stage (side view, large) ---------- */
+const st = document.getElementById('stage');
+const FLOOR_Y = 214;
+el('rect', { x: -100, y: FLOOR_Y, width: 680, height: 22, fill: '#e9c99a' }, st);
+el('line', { x1: -100, y1: FLOOR_Y, x2: 580, y2: FLOOR_Y, stroke: '#c9a274', 'stroke-width': 2 }, st);
+const stageObj = el('g', {}, st);
+const NS_X = 310;
+(function drawStand() {
+  const g = el('g', { transform: `translate(${NS_X},0)` }, st);
+  el('ellipse', { cx: 50, cy: FLOOR_Y + 1, rx: 58, ry: 5, fill: '#3b2a1a', opacity: 0.15 }, g);
+  el('rect', { x: 6, y: FLOOR_Y - 18, width: 10, height: 18, rx: 2, fill: '#c97f2b' }, g);
+  el('rect', { x: 84, y: FLOOR_Y - 18, width: 10, height: 18, rx: 2, fill: '#c97f2b' }, g);
+  el('rect', { x: 0, y: FLOOR_Y - 106, width: 100, height: 90, rx: 4, fill: '#e39a3e', stroke: '#9a5a1a', 'stroke-width': 2.5 }, g);
+  el('rect', { x: -6, y: FLOOR_Y - 116, width: 112, height: 14, rx: 5, fill: '#eaa44c', stroke: '#9a5a1a', 'stroke-width': 2.5 }, g);
+  el('rect', { x: 10, y: FLOOR_Y - 96, width: 80, height: 32, rx: 3, fill: '#eaa44c', stroke: '#9a5a1a', 'stroke-width': 2 }, g);
+  el('rect', { x: 10, y: FLOOR_Y - 58, width: 80, height: 32, rx: 3, fill: '#eaa44c', stroke: '#9a5a1a', 'stroke-width': 2 }, g);
+  el('circle', { cx: 50, cy: FLOOR_Y - 80, r: 5, fill: '#f6c27a', stroke: '#9a5a1a', 'stroke-width': 2 }, g);
+  el('circle', { cx: 50, cy: FLOOR_Y - 42, r: 5, fill: '#f6c27a', stroke: '#9a5a1a', 'stroke-width': 2 }, g);
+})();
+const big = new Noa(stageObj);
+big.setSize(150);
+const STAND_X = 150;
+function stageIdle() { big.show('wave', STAND_X, FLOOR_Y, 1, 'stand', { pop: false }); }
+function stagePush(heavy, speed, strain = true) {
+  big.show('push', NS_X - 0.5, FLOOR_Y, 1, 'push', { pop: false });
+  big.push.heavy = heavy; big.push.speed = speed; big.push.strain = strain;
+}
+const ACTS = {
+  appear() { big.hide({ pop: false }); sched('stage', 0.25, () => big.show('wave', STAND_X, FLOOR_Y, 1, 'stand')); },
+  pushLight() { stagePush(false, 70); sched('stage', 3, stageIdle); },
+  pushHeavy() { stagePush(true, 45); sched('stage', 3.2, stageIdle); },
+  bump() { stagePush(true, 45); sched('stage', 0.8, () => { big.push.speed = 0; big.bump(); }); sched('stage', 2.6, stageIdle); },
+  startle() {
+    stagePush(true, 45);
+    sched('stage', 0.8, () => { big.burst(); big.hop(0.2, 0.3); big.offTarget = { x: -60, y: 0 }; big.alphaTarget = 0.4; });
+    sched('stage', 2.2, () => { big.offTarget = { x: 0, y: 0 }; big.alphaTarget = 1; });
+    sched('stage', 3.2, stageIdle);
+  },
+  wipe() {
+    big.show('wipe', STAND_X, FLOOR_Y, 1, 'stand', { pop: false });
+    big.tween(0.32, p => { big.sq = p < 0.4 ? 1 - 0.12 * (p / 0.4) : 0.88 + 0.12 * easeOut((p - 0.4) / 0.6) + Math.sin((p - 0.4) / 0.6 * Math.PI) * 0.05; });
+    sched('stage', 0.25, () => big.sweat('wipe'));
+    sched('stage', 2.2, stageIdle);
+  },
+  wave() {
+    big.show('wave', STAND_X, FLOOR_Y, 1, 'idle', { pop: false }); big.wiggleT = 0;
+    sched('stage', 3.2, stageIdle);
+  },
+  seq() {
+    big.hide({ pop: false });
+    sched('stage', 0.2, () => { big.show('push', NS_X - 0.5, FLOOR_Y, 1, 'push'); big.push.heavy = true; big.push.speed = 45; big.push.strain = true; });
+    sched('stage', 2.0, () => { big.push.speed = 0; big.bump(); });
+    sched('stage', 3.0, () => { big.burst(); big.hop(0.2, 0.3); big.offTarget = { x: -60, y: 0 }; big.alphaTarget = 0.4; });
+    sched('stage', 4.0, () => { big.offTarget = { x: 0, y: 0 }; big.alphaTarget = 1; big.push.speed = 45; });
+    sched('stage', 5.2, () => { ACTS.wipeNoClear(); });
+    sched('stage', 7.0, () => big.hide());
+    sched('stage', 7.6, () => big.show('wave', STAND_X, FLOOR_Y, 1, 'stand'));
+  },
+  wipeNoClear() {
+    big.offTarget = { x: 0, y: 0 }; big.alphaTarget = 1;
+    big.show('wipe', NS_X - 70, FLOOR_Y, 1, 'stand', { pop: false });
+    big.tween(0.32, p => { big.sq = p < 0.4 ? 1 - 0.12 * (p / 0.4) : 0.88 + 0.12 * easeOut((p - 0.4) / 0.6) + Math.sin((p - 0.4) / 0.6 * Math.PI) * 0.05; });
+    sched('stage', 0.25, () => big.sweat('wipe'));
+  },
+};
+document.getElementById('stageBtns').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  cancelSched('stage');
+  big.offTarget = { x: 0, y: 0 }; big.alphaTarget = 1; big.tweens = []; big.clearParts();
+  big.pop = 1;
+  ACTS[b.dataset.act]();
+});
+// stage noa ignores the "show Noa" toggle
+const stageShow = big.show.bind(big);
+big.show = function (...a) { const keep = settings.noa; settings.noa = true; stageShow(...a); settings.noa = keep; };
+stageIdle();
+
+/* ---------- controls ---------- */
+const sizeIn = document.getElementById('size');
+function applySize(H) {
+  settings.H = H; sizeIn.value = H;
+  noa.setSize(H);
+  document.getElementById('ratio').textContent = H;
+  updatePx();
+}
+function updatePx() {
+  const vbW = 368;
+  const r = svg.getBoundingClientRect().width / vbW;
+  document.getElementById('pxNow').textContent = Math.round(settings.H * r) + 'px';
+  document.getElementById('pxPhone').textContent = Math.round(settings.H * 343 / vbW) + 'px';
+}
+sizeIn.addEventListener('input', () => applySize(+sizeIn.value));
+document.querySelectorAll('[data-size]').forEach(b => b.addEventListener('click', () => applySize(+b.dataset.size)));
+function seg(id, fn) {
+  const box = document.getElementById(id);
+  box.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    box.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+    fn(b.dataset.v);
+  });
+}
+seg('segWidth', v => { document.getElementById('roomFrame').classList.toggle('phone', v === 'phone'); requestAnimationFrame(updatePx); });
+seg('segTurn', v => settings.turn = v);
+seg('segVert', v => settings.vert = v);
+document.getElementById('optNoa').addEventListener('change', e => {
+  settings.noa = e.target.checked;
+  if (!settings.noa) noa.hide({ pop: false });
+  S.lastTouch = simNow;
+});
+document.getElementById('optFx').addEventListener('change', e => { settings.fx = e.target.checked; });
+document.getElementById('optSlow').addEventListener('change', e => { settings.slow = e.target.checked; });
+window.addEventListener('resize', updatePx);
+if ('ResizeObserver' in window) new ResizeObserver(updatePx).observe(svg);
+applySize(40);
+
+/* ---------- loop ---------- */
+let last = performance.now();
+function frame(now) {
+  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (settings.slow) dt *= 0.3;
+  simNow += dt;
+  runQueue();
+  updateRoom(dt);
+  noa.update(dt);
+  big.update(dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__noa = { noa, big, S, FURN, settings };
+})();
+</script>

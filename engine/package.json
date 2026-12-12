@@ -1,0 +1,19 @@
+{
+  "name": "@noahbom/engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "놓아봄 제약 검사 엔진: 충돌·동작 공간·통로·빈 바닥 판정, 원래 방/바꿔본 방 버전 관리, 비교 요약",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

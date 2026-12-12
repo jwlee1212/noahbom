@@ -1,0 +1,15 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:noahbom-test;DB_CLOSE_DELAY=-1
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+noahbom:
+  base-url: http://localhost:5173
+  web:
+    dist: ./build/no-dist
+  mail:
+    mode: log
+    dev-mailbox: true
+  limits:
+    rooms-per-user: 5

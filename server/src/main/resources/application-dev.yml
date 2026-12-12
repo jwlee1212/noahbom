@@ -1,0 +1,4 @@
+# 개발 모드: 보낸 메일을 /api/dev/mails 로 볼 수 있다. 운영에서는 절대 켜지 않는다.
+noahbom:
+  mail:
+    dev-mailbox: true

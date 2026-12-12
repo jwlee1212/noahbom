@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  PRIORITY_LABEL,
+  type FurnitureKind, type Layout, type Priority, type RecommendItem, type RecommendResult, type Room,
+} from '@noahbom/engine';
+import type { Pick, PickMode, PlanState } from '../lib/doc';
+import { track } from '../lib/events';
+import { runRecommend } from '../lib/recommendClient';
+import { KIND_LABEL, PRESETS } from '../presets';
+import { Mascot } from '../components/Mascot';
+import { NumberField } from '../components/NumberField';
+import { OptionsView, Progress } from '../components/OptionsView';
+import { PlanSvg } from '../components/PlanSvg';
+
+const KINDS: FurnitureKind[] = ['bed', 'desk', 'wardrobe'];
+const MODE_LABEL: Record<PickMode, string> = { own: '가져갈 가구', buy: '새로 살 가구', none: '안 넣어요' };
+/** 가져갈 가구를 고르면 처음 채워 둘 크기. */
+const OWN_DEFAULT: Record<FurnitureKind, Pick> = {
+  bed: { mode: 'own', width: 110, depth: 200 },
+  desk: { mode: 'own', width: 120, depth: 60 },
+  wardrobe: { mode: 'own', width: 80, depth: 60, doorType: 'hinged' },
+};
+
+export function itemsOf(plan: PlanState): RecommendItem[] {
+  return KINDS.filter(k => plan.picks[k].mode !== 'none').map(k => {
+    const p = plan.picks[k];
+    if (p.mode === 'own') {
+      return {
+        id: k, kind: k, owned: true,
+        sizes: [{ width: p.width ?? OWN_DEFAULT[k].width!, depth: p.depth ?? OWN_DEFAULT[k].depth!, ...(k === 'wardrobe' ? { doorType: p.doorType ?? 'hinged' } : {}) }],
+      };
+    }
+    return { id: k, kind: k, sizes: PRESETS[k].map(pr => ({ width: pr.width, depth: pr.depth, label: pr.label, ...(pr.doorType ? { doorType: pr.doorType } : {}) })) };
+  });
+}
+
+export function EmptyRoomPlanner({ room, plan, title, status, onHome, onPlanChange, onBack, onChoose }: {
+  room: Room;
+  plan: PlanState;
+  title: string;
+  status: ReactNode;
+  onHome: () => void;
+  onPlanChange: (p: PlanState) => void;
+  onBack: () => void;
+  onChoose: (layout: Layout, how: 'A' | 'B' | 'manual') => void;
+}) {
+  const [progress, setProgress] = useState<number | null>(null);
+  const [result, setResult] = useState<RecommendResult | null>(null);
+  const [error, setError] = useState(false);
+  const cancelRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelRef.current?.(), []);
+
+  const items = itemsOf(plan);
+  const setPick = (k: FurnitureKind, p: Pick) => { setResult(null); onPlanChange({ ...plan, picks: { ...plan.picks, [k]: p } }); };
+  const setPriority = (priority: Priority) => { setResult(null); onPlanChange({ ...plan, priority }); };
+
+  const run = () => {
+    cancelRef.current?.();
+    setResult(null); setError(false); setProgress(0);
+    const t0 = performance.now();
+    const job = runRecommend({ room, items, priority: plan.priority }, setProgress);
+    cancelRef.current = job.cancel;
+    job.promise.then(res => {
+      setProgress(null);
+      setResult(res);
+      track('recommend', {
+        ms: Math.round(performance.now() - t0), options: res.options.length, priority: plan.priority, failure: !!res.failure,
+        picks: KINDS.map(k => plan.picks[k].mode[0]).join(''),
+      });
+    }, () => { setProgress(null); setError(true); });
+  };
+
+  return (
+    <div className="screen">
+      <header className="topbar">
+        <div className="topbar-left">
+          <button className="brand-btn" type="button" onClick={onHome} title="내 방으로">놓아봄</button>
+          <span className="room-title">{title}</span>
+        </div>
+        <div className="steps"><span>1. 방 입력</span><b>2. 가구 고르기</b><span>3. 바꿔 보기</span></div>
+        <div className="row tight">{status}</div>
+      </header>
+      <div className="layout">
+        <section className="canvas-card planner-canvas">
+          {result && result.options.length > 0 ? (
+            <OptionsView room={room} result={result} chooseLabel="이 안으로 시작"
+              onChoose={(layout, i) => onChoose(layout, i === 0 ? 'A' : 'B')} />
+          ) : (
+            <div className="canvas-frame">
+              <PlanSvg room={room} layout={{ furniture: [] }} label="빈방 평면도" />
+              <Mascot mood={progress !== null ? 'push' : 'idle'} />
+            </div>
+          )}
+          {progress !== null && <Progress value={progress} onCancel={() => { cancelRef.current?.(); setProgress(null); }} />}
+          {error && <p className="notice error">계산하다 문제가 생겼어요. 다시 해 주세요.</p>}
+          {result?.failure && <p className="notice info">{result.failure}</p>}
+        </section>
+
+        <aside className="panel">
+          <div className="group">
+            <h2>이 방에 넣을 가구를 골라 주세요</h2>
+            <p className="help">가져갈 가구는 크기를 넣고, 새로 살 가구는 여러 규격을 다 시험해서 두 가지 배치를 추천해요.</p>
+          </div>
+          {KINDS.map(k => {
+            const p = plan.picks[k];
+            return (
+              <div key={k} className={`group card pick ${p.mode}`}>
+                <div className="item-head"><b>{KIND_LABEL[k]}</b></div>
+                <div className="seg small" role="group" aria-label={`${KIND_LABEL[k]} 어떻게 할지`}>
+                  {(['own', 'buy', 'none'] as PickMode[]).map(m => (
+                    <button key={m} type="button" aria-pressed={p.mode === m}
+                      onClick={() => setPick(k, m === 'own' ? { ...OWN_DEFAULT[k], ...(p.width ? { width: p.width, depth: p.depth } : {}), mode: 'own' } : { ...p, mode: m })}>
+                      {MODE_LABEL[m]}
+                    </button>
+                  ))}
+                </div>
+                {p.mode === 'own' && (
+                  <>
+                    <div className="row">
+                      <NumberField label="폭" value={p.width ?? OWN_DEFAULT[k].width!} min={30} max={400} onChange={v => setPick(k, { ...p, width: v })} />
+                      <NumberField label={k === 'bed' ? '길이' : '깊이'} value={p.depth ?? OWN_DEFAULT[k].depth!} min={30} max={400} onChange={v => setPick(k, { ...p, depth: v })} />
+                    </div>
+                    {k === 'wardrobe' && (
+                      <div className="seg small" role="group" aria-label="옷장 문">
+                        <button type="button" aria-pressed={(p.doorType ?? 'hinged') === 'hinged'} onClick={() => setPick(k, { ...p, doorType: 'hinged' })}>여닫이</button>
+                        <button type="button" aria-pressed={p.doorType === 'sliding'} onClick={() => setPick(k, { ...p, doorType: 'sliding' })}>슬라이딩</button>
+                      </div>
+                    )}
+                    <div className="chips">
+                      {PRESETS[k].filter(pr => k !== 'wardrobe' || (pr.doorType ?? 'hinged') === (p.doorType ?? 'hinged')).map(pr => (
+                        <button key={pr.label} type="button" className="chip-btn" aria-pressed={pr.width === p.width && pr.depth === p.depth}
+                          onClick={() => setPick(k, { ...p, width: pr.width, depth: pr.depth })}>{pr.label}</button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {p.mode === 'buy' && <p className="help">{PRESETS[k].map(pr => pr.label).join(' · ')} 중에서 이 방에 맞는 규격을 찾아요.</p>}
+              </div>
+            );
+          })}
+          <div className="group">
+            <span className="label">가장 중요한 것</span>
+            <div className="seg" role="group" aria-label="가장 중요한 것">
+              {(Object.keys(PRIORITY_LABEL) as Priority[]).map(pr => (
+                <button key={pr} type="button" aria-pressed={plan.priority === pr} onClick={() => setPriority(pr)}>{PRIORITY_LABEL[pr]}</button>
+              ))}
+            </div>
+          </div>
+          <div className="group">
+            <button className="btn primary big" type="button" onClick={run} disabled={!items.length || progress !== null}>
+              {result ? '다시 추천받기' : '배치 추천받기'}
+            </button>
+            {!items.length && <p className="help">가구를 하나 이상 골라 주세요.</p>}
+            <button className="link" type="button" onClick={() => onChoose({ furniture: [] }, 'manual')}>추천 없이 빈방에서 직접 놓기</button>
+            <button className="link" type="button" onClick={onBack}>← 방 입력으로 돌아가기</button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

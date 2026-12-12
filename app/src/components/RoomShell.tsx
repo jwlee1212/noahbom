@@ -1,0 +1,78 @@
+import { wallFrame, wallPoint, type Room, type RoomDoor } from '@noahbom/engine';
+import { WALL, spanBand, spanInner } from '../geom';
+
+/** 방 껍데기: 두툼한 벽, 나무 바닥, 창문, 방문, 못 쓰는 벽. */
+export function RoomDefs() {
+  return (
+    <defs>
+      <pattern id="wood" width="60" height="16" patternUnits="userSpaceOnUse">
+        <rect width="60" height="16" fill="var(--floor)" />
+        <path d="M0 15.5H60M38 0V16" stroke="var(--floor-line)" strokeWidth="0.8" />
+      </pattern>
+      <pattern id="wood2" width="60" height="16" patternUnits="userSpaceOnUse" patternTransform="translate(22 8)">
+        <path d="M0 15.5H60M38 0V16" stroke="var(--floor-line)" strokeWidth="0.8" />
+      </pattern>
+      <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="6" height="6" fill="var(--blocked-bg)" />
+        <path d="M0 0V6" stroke="var(--bad)" strokeWidth="2" />
+      </pattern>
+    </defs>
+  );
+}
+
+export function RoomFloor({ room }: { room: Room }) {
+  const T = WALL;
+  return (
+    <g className="room-floor">
+      <rect x={-T} y={-T} width={room.width + 2 * T} height={room.depth + 2 * T} rx={8} fill="var(--wall)" />
+      <rect x={0} y={0} width={room.width} height={room.depth} fill="url(#wood)" />
+      <rect x={0} y={0} width={room.width} height={room.depth} fill="none" stroke="var(--wall-edge)" strokeWidth="1" />
+    </g>
+  );
+}
+
+function DoorMark({ room, door }: { room: Room; door: RoomDoor }) {
+  const band = spanBand(room, door);
+  const { inward } = wallFrame(room, door.wall);
+  const dir = door.swing === 'in' ? inward : { x: -inward.x, y: -inward.y };
+  const hingeS = door.hinge === 'start' ? door.offset : door.offset + door.length;
+  const closedS = door.hinge === 'start' ? door.offset + door.length : door.offset;
+  const hinge = wallPoint(room, door.wall, hingeS, 0);
+  const closed = wallPoint(room, door.wall, closedS, 0);
+  const open = { x: hinge.x + dir.x * door.length, y: hinge.y + dir.y * door.length };
+  const cross = (closed.x - hinge.x) * (open.y - hinge.y) - (closed.y - hinge.y) * (open.x - hinge.x);
+  const sweep = cross > 0 ? 1 : 0;
+  return (
+    <g className="door-mark">
+      <rect x={band.x} y={band.y} width={band.w} height={band.h} fill="var(--floor)" />
+      <path d={`M${closed.x} ${closed.y} A${door.length} ${door.length} 0 0 ${sweep} ${open.x} ${open.y}`}
+        fill="none" stroke="var(--muted)" strokeWidth="1" strokeDasharray="3 3" />
+      <line x1={hinge.x} y1={hinge.y} x2={open.x} y2={open.y} stroke="var(--door)" strokeWidth="3.5" strokeLinecap="round" />
+      <circle cx={hinge.x} cy={hinge.y} r="2.4" fill="var(--door)" />
+    </g>
+  );
+}
+
+export function RoomOpenings({ room }: { room: Room }) {
+  return (
+    <g className="room-openings">
+      {(room.blockedWalls ?? []).map((b, i) => {
+        const r = spanInner(room, b, 6);
+        return <rect key={`b${i}`} x={r.x} y={r.y} width={r.w} height={r.h} fill="url(#hatch)" opacity="0.85" />;
+      })}
+      {(room.windows ?? []).map((w, i) => {
+        const r = spanBand(room, w);
+        const horiz = w.wall === 'top' || w.wall === 'bottom';
+        return (
+          <g key={`w${i}`}>
+            <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="var(--window)" stroke="var(--window-edge)" strokeWidth="1" />
+            {horiz
+              ? <line x1={r.x} x2={r.x + r.w} y1={r.y + r.h / 2} y2={r.y + r.h / 2} stroke="var(--window-edge)" strokeWidth="1" />
+              : <line y1={r.y} y2={r.y + r.h} x1={r.x + r.w / 2} x2={r.x + r.w / 2} stroke="var(--window-edge)" strokeWidth="1" />}
+          </g>
+        );
+      })}
+      {room.doors.map(d => <DoorMark key={d.id} room={room} door={d} />)}
+    </g>
+  );
+}
