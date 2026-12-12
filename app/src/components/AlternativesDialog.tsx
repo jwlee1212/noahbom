@@ -6,7 +6,7 @@ import { Modal } from './Modal';
 import { OptionsView, Progress } from './OptionsView';
 
 /**
- * 다른 배치도 보기(기획서 6-5). 잠금 푼 가구만 지금 크기 그대로 다시 놓아 본다. 잠근 가구는 움직이지 않는다.
+ * 다른 배치 추천(기획서 6-5). 잠금 푼 가구만 지금 크기 그대로 다시 놓아 본다. 잠근 가구는 움직이지 않는다.
  */
 export function AlternativesDialog({ room, working, onApply, onClose }: {
   room: Room;
@@ -52,13 +52,13 @@ export function AlternativesDialog({ room, working, onApply, onClose }: {
   });
 
   return (
-    <Modal title="다른 배치도 보기" onClose={onClose} wide>
+    <Modal title="다른 배치 추천" onClose={onClose} wide>
       {movable.length === 0 ? (
         <p className="notice info">옮겨도 되는 가구의 잠금을 풀어 주세요.</p>
       ) : (
         <>
-          <p className="help">잠금을 푼 가구 {movable.length}개만 지금 크기 그대로 다시 놓아 봐요. 잠근 가구는 그대로 있어요. 고른 안은 되돌리기로 취소할 수 있어요.</p>
-          <div className="row">
+          <p className="help">잠그지 않은 가구 {movable.length}개를 옮겨 볼게요. 마음에 들지 않으면 되돌릴 수 있어요.</p>
+          <div className="row recommend-actions">
             <span className="label">가장 중요한 것</span>
             <div className="seg small" role="group" aria-label="가장 중요한 것">
               {(Object.keys(PRIORITY_LABEL) as Priority[]).map(p => (

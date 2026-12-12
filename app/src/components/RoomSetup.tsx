@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { Room, RoomDoor, Wall, WallSpan } from '@noahbom/engine';
 import { clampOffset, nearestWall, roomViewBox, svgPoint, wallLength } from '../geom';
@@ -91,11 +92,11 @@ export function RoomSetup({ initial, hasFurniture, onNext, onHome, startFrom = '
     <div className="screen">
       <header className="topbar">
         <div className="topbar-left">
-          <button className="brand-btn" type="button" onClick={onHome} title="내 방으로">놓아봄</button>
+          <button className="brand-btn" type="button" onClick={onHome} title="내 방으로" aria-label="내 방으로"><ArrowLeft className="phone" size={21}/><span className="wide-only">놓아봄</span></button>
           {title && <span className="room-title">{title}</span>}
         </div>
         <div className="steps"><b>1. 방 입력</b><span>2. {step2}</span><span>3. 바꿔 보기</span></div>
-        <span />
+        <span className="wide-only" />
       </header>
       <div className="layout">
         <section className="canvas-card">
@@ -135,7 +136,7 @@ export function RoomSetup({ initial, hasFurniture, onNext, onHome, startFrom = '
           </div>
 
           <div className="group">
-            <span className="label">방문</span>
+            {room.doors.length > 0 && <span className="label">방문</span>}
             {room.doors.length === 0 && <p className="help">방문을 하나 이상 놓아 주세요.</p>}
             {room.doors.map((d, i) => (
               <div className="item" key={d.id}>

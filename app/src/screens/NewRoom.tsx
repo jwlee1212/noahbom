@@ -1,3 +1,6 @@
+import { ChevronRight, ArrowLeft, Sparkles } from 'lucide-react';
+import { Diorama } from '../components/StudioArt';
+import { usePrefs } from '../lib/prefs';
 import { useState } from 'react';
 import { errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -10,6 +13,7 @@ import { AppHeader } from '../components/AppHeader';
 import { MigratePrompt } from '../components/MigratePrompt';
 
 export function NewRoom() {
+  const prefs = usePrefs();
   const auth = useAuth();
   const store = useStore();
   const { query } = useLocation();
@@ -37,26 +41,28 @@ export function NewRoom() {
       <main className="start">
         <div className="start-head">
           {query.get('first') && auth.user && <p className="notice ok">가입을 환영해요, {auth.user.nickname}님! 첫 방을 만들어 볼까요?</p>}
-          <h1>어떤 방에서 시작할까요?</h1>
-          <p className="muted">무거운 가구를 옮기기 전에, 작은 모형 방에서 먼저 놓아 봐요.</p>
+          <h1>어떤 방에서<br/>시작할까요?</h1>
+          <p className="muted">지금 방을 바꿔 보거나 새로 꾸며 보세요.</p>
         </div>
         {error && <p className="notice error">{error}</p>}
         <div className="start-cards">
           <button className="start-card" type="button" disabled={busy} onClick={() => void start('current')}>
-            <span className="start-icon" aria-hidden>🏠</span>
-            <b>지금 방 그대로 시작</b>
-            <span className="muted">지금 사는 방을 옮겨 놓고, 불편한 곳을 찾아 바꿔 봐요</span>
+            <Diorama/>
+            <span><b>지금 사는 방</b><small>가진 가구를 옮겨 보고<br/>불편한 곳을 찾아요.</small></span>
+            <ChevronRight size={20}/>
           </button>
           <button className="start-card" type="button" disabled={busy} onClick={() => void start('empty')}>
-            <span className="start-icon" aria-hidden>📦</span>
-            <b>빈방에서 시작</b>
-            <span className="muted">이사할 방에 넣을 가구를 고르면 배치 두 가지를 추천해요</span>
+            <Diorama empty/>
+            <span><b>새로운 빈방</b><small>가구를 고르면 두 가지<br/>배치를 추천해 드려요.</small></span>
+            <ChevronRight size={20}/>
           </button>
         </div>
-        <div className="start-foot">
-          <button className="btn" type="button" disabled={busy} onClick={() => void start('demo')}>예시 방으로 둘러보기</button>
-          <Link className="link" to="/rooms">← 내 방으로</Link>
-        </div>
+        <button className="try-demo" type="button" disabled={busy} onClick={() => void start('demo')}>
+          {prefs.mascot ? <img src="/noa/noa-push.png" alt=""/> : <Sparkles/>}
+          <span><small>치수를 몰라도 괜찮아요</small><b>예시 방으로 둘러보기</b></span>
+          <ChevronRight size={20}/>
+        </button>
+        <Link className="back-list" to="/rooms"><ArrowLeft size={17}/> 내 방 목록</Link>
       </main>
       <MigratePrompt onDone={() => undefined} />
     </div>

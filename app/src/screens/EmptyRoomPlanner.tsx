@@ -1,3 +1,5 @@
+import { ArrowLeft } from 'lucide-react';
+import { ObjectArt } from '../components/StudioArt';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   PRIORITY_LABEL,
@@ -56,6 +58,7 @@ export function EmptyRoomPlanner({ room, plan, title, status, onHome, onPlanChan
 
   const run = () => {
     cancelRef.current?.();
+    if (window.matchMedia('(max-width: 900px)').matches) window.scrollTo(0, 0);
     setResult(null); setError(false); setProgress(0);
     const t0 = performance.now();
     const job = runRecommend({ room, items, priority: plan.priority }, setProgress);
@@ -74,7 +77,7 @@ export function EmptyRoomPlanner({ room, plan, title, status, onHome, onPlanChan
     <div className="screen">
       <header className="topbar">
         <div className="topbar-left">
-          <button className="brand-btn" type="button" onClick={onHome} title="내 방으로">놓아봄</button>
+          <button className="brand-btn" type="button" onClick={onHome} aria-label="내 방으로"><ArrowLeft size={20} className="phone"/><span className="wide-only">놓아봄</span></button>
           <span className="room-title">{title}</span>
         </div>
         <div className="steps"><span>1. 방 입력</span><b>2. 가구 고르기</b><span>3. 바꿔 보기</span></div>
@@ -105,7 +108,7 @@ export function EmptyRoomPlanner({ room, plan, title, status, onHome, onPlanChan
             const p = plan.picks[k];
             return (
               <div key={k} className={`group card pick ${p.mode}`}>
-                <div className="item-head"><b>{KIND_LABEL[k]}</b></div>
+                <div className="item-head"><ObjectArt kind={k}/><b>{KIND_LABEL[k]}</b></div>
                 <div className="seg small" role="group" aria-label={`${KIND_LABEL[k]} 어떻게 할지`}>
                   {(['own', 'buy', 'none'] as PickMode[]).map(m => (
                     <button key={m} type="button" aria-pressed={p.mode === m}

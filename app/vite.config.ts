@@ -11,7 +11,7 @@ export default defineConfig({
     port: 5173,
     fs: { allow: ['..'] },
     // 개발 중에는 같은 주소(5173)로 서버 API를 부른다. 쿠키·CSRF가 같은 출처에서 동작한다.
-    proxy: { '/api': { target: 'http://localhost:8080', changeOrigin: false } },
+    proxy: { '/api': { target: process.env.NOA_API_URL || 'http://localhost:8080', changeOrigin: false } },
   },
   worker: { format: 'es' },
 });

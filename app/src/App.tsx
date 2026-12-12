@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { AuthProvider, useAuth } from './lib/auth';
 import { setConsentSource, track } from './lib/events';
 import { getPrefs } from './lib/prefs';
@@ -16,9 +16,10 @@ import { Rooms } from './screens/Rooms';
 import { Settings } from './screens/Settings';
 import { SharedView } from './screens/SharedView';
 import { Signup } from './screens/Signup';
-import { Walk } from './screens/Walk';
 import { Welcome } from './screens/Welcome';
 import { Withdraw } from './screens/Withdraw';
+
+const Walk = lazy(() => import('./screens/Walk').then(({ Walk }) => ({ default: Walk })));
 
 export function App() {
   return (
@@ -80,7 +81,7 @@ function Routes() {
 
   return (
     <>
-      {screen}
+      <Suspense fallback={<Splash />}>{screen}</Suspense>
       {auth.expired && (
         <Modal title="다시 로그인해 주세요" modal>
           <p>로그인한 지 오래되어 연결이 끊겼어요. 하던 편집은 이 기기에 잠시 보관해 두었다가, 다시 로그인하면 저장해요.</p>

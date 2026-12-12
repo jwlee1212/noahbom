@@ -1,3 +1,5 @@
+import { ArrowLeft, ChevronDown, ChevronUp, Undo2, Redo2, Sofa, ChartNoAxesColumn, Sparkles, Bookmark, Box, X, RotateCw, LockKeyhole, LockKeyholeOpen, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ObjectArt } from './StudioArt';
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import {
   allClearances, analyzePassage, checkPlacement, evaluate, footprint, furnitureName, resizeForMeasure, snapToWalls, withJosa,
@@ -122,7 +124,10 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   const [back, setBack] = useState<Record<string, { dx: number; dy: number }>>({});
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
   const [compareTo, setCompareTo] = useState('original');
-  const [showFloor, setShowFloor] = useState(true);
+  const [showFloor, setShowFloor] = useState(() => window.matchMedia('(min-width: 901px)').matches);
+  const [drawer, setDrawer] = useState<'items' | 'sizes' | 'analysis' | 'saved'>('items');
+  const [expanded, setExpanded] = useState(false);
+  const sheet = useRef<HTMLElement>(null);
   const [kindTab, setKindTab] = useState<FurnitureKind>('bed');
   const [saveName, setSaveName] = useState('');
   const [alt, setAlt] = useState(false);
@@ -334,31 +339,42 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   const mood: Mood = drag?.moved ? 'push' : cheer ? 'wipe' : 'idle';
   const emptyOriginal = session.original.furniture.length === 0;
 
+  const active = readOnly ? 'analysis' : sel ? 'selected' : drawer;
+  useEffect(() => { if (sheet.current) sheet.current.scrollTop = 0; }, [active, sel?.id]);
+  const openDrawer = (target: typeof drawer) => {
+    setSelected(null);
+    setDrawer(target);
+    setExpanded(false);
+  };
+  const alternatives = () => { setAlt(true); track('alternatives_open'); };
+
   const applyLayout = (layout: Layout, message: string) => {
     if (commit({ type: 'arrange', layout }).ok) { say(message); play('ok'); setCheer(true); }
   };
 
   return (
-    <div className="screen">
+    <div className="screen studio" data-mode={mode} data-expanded={expanded && active !== 'items'}>
       <header className="topbar">
         <div className="topbar-left">
-          <button className="brand-btn" type="button" onClick={onHome} title="내 방으로">놓아봄</button>
+          <button className="brand-btn" type="button" onClick={onHome} aria-label="내 방으로"><ArrowLeft className="phone" size={22}/><span className="wide-only">놓아봄</span></button>
           {title && (onTitle
             ? <button className="room-title as-button" type="button" title="이름 바꾸기" onClick={onTitle}>{title}</button>
             : <span className="room-title" title={title}>{title}</span>)}
         </div>
         {mode === 'edit' ? (
           <div className="seg view-toggle" role="group" aria-label="보기 전환">
-            <button type="button" aria-pressed={view === 'original'} onClick={() => { setView('original'); setDrag(null); track('view', { to: 'original' }); }}>{emptyOriginal ? '빈방' : '원래 방'}</button>
-            <button type="button" aria-pressed={view === 'working'} onClick={() => { setView('working'); track('view', { to: 'working' }); }}>바꿔본 방</button>
+            <button type="button" aria-pressed={view === 'original'} onClick={() => { openDrawer('items'); setView('original'); setDrag(null); track('view', { to: 'original' }); }}>{emptyOriginal ? '빈방' : '원래 방'}</button>
+            <button type="button" aria-pressed={view === 'working'} onClick={() => { openDrawer('items'); setView('working'); track('view', { to: 'working' }); }}>바꿔본 방</button>
           </div>
         ) : (
           <div className="steps"><span>1. 방 입력</span><b>2. 가구 놓기</b><span>3. 바꿔 보기</span></div>
         )}
         <div className="row tight">
           {status}
-          <button className="btn icon" type="button" onClick={undo} disabled={!session.canUndo || readOnly} title="되돌리기 (⌘Z)" aria-label="되돌리기">↶</button>
-          <button className="btn icon" type="button" onClick={redo} disabled={!session.canRedo || readOnly} title="다시 하기 (⌘⇧Z)" aria-label="다시 하기">↷</button>
+          <button className="btn icon" type="button" onClick={undo} disabled={!session.canUndo || readOnly} title="되돌리기 (⌘Z)" aria-label="되돌리기"><Undo2 size={19}/></button>
+          <button className="btn icon" type="button" onClick={redo} disabled={!session.canRedo || readOnly} title="다시 하기 (⌘⇧Z)" aria-label="다시 하기"><Redo2 size={19}/></button>
+          {mode === 'edit' && onFinish && !readOnly && <button className="btn primary phone" onClick={onFinish}>완료</button>}
+          {mode === 'setup' && <button className="btn primary phone" onClick={onFinishSetup} disabled={!working.furniture.length}>다음</button>}
         </div>
       </header>
 
@@ -367,7 +383,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
           <div className={`canvas-frame ${readOnly ? 'is-original' : ''}`}>
             {readOnly && <span className="badge-original">{emptyOriginal ? '빈방' : '원래 방'} · 읽기 전용</span>}
             <svg ref={svgRef} viewBox={roomViewBox(room)} className="room-svg"
-              onPointerDown={() => setSelected(null)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}
+              onPointerDown={() => { setSelected(null); setExpanded(false); }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}
               role="img" aria-label="살짝 기울인 탑뷰로 그린 방. 가구를 끌어 옮길 수 있어요.">
               <RoomDefs />
               <RoomFloor room={room} />
@@ -430,9 +446,17 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
                 <text x={footprint(dragged).x + footprint(dragged).w / 2} y={footprint(dragged).y - 8} textAnchor="middle" className="drag-tip">여기엔 놓을 수 없어요</text>
               )}
             </svg>
-            <Mascot mood={mood} />
+            <div className="wide-only"><Mascot mood={mood} /></div>
           </div>
-          <div className="statusbar">
+          <button className="phone feedback" onClick={() => openDrawer('analysis')}>
+            <Mascot mood={mood} />
+            <span>
+              <b className={conflicts.length ? 'alert-text' : ''}>{evaluation.issues[0]?.message ?? (shown.furniture.length ? '불편한 곳이 없어요!' : '아래에서 가구를 골라 보세요.')}</b>
+              <small>{room.width} × {room.depth} cm · 통로 {evaluation.passageWidth === null ? '막힘' : evaluation.passageWidth >= 100 ? '넉넉해요' : evaluation.passageWidth+'cm'}</small>
+            </span>
+            <ChevronRight size={18}/>
+          </button>
+          <div className="statusbar wide-only">
             <span className={`chip ${conflicts.length ? 'bad' : warnings.length ? 'warn' : 'good'}`}>
               <span className="dot" />{conflicts.length ? `불편 ${conflicts.length}곳` : warnings.length ? `확인할 곳 ${warnings.length}곳` : '불편한 곳이 없어요'}
             </span>
@@ -442,18 +466,33 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
           </div>
         </section>
 
-        <aside className="panel">
+        <aside className="panel" ref={sheet} data-active={active} aria-label="편집 도구">
+          {active !== 'items' && <button className="phone sheet-toggle" aria-expanded={expanded}
+            aria-label={expanded ? '도구 접기' : '도구 펼치기'}
+            onClick={() => { setExpanded(v => !v); if (sheet.current) sheet.current.scrollTop = 0; }}>
+            {expanded ? <ChevronDown size={19}/> : <ChevronUp size={19}/>}{active === 'selected' && (expanded ? '접기' : '상세 설정')}
+          </button>}
+          <div className="phone catalog">
+            <div className="item-head"><b>{mode === 'setup' ? '가진 가구 놓기' : '가구 추가'}</b><small>종류를 고르면 크기를 볼 수 있어요</small></div>
+            <div className="tiles">
+              {(['bed','desk','wardrobe'] as const).map(k =>
+                <button key={k} onClick={() => { setKindTab(k); openDrawer('sizes'); }}>
+                  <ObjectArt kind={k}/>{KIND_LABEL[k]}
+                </button>)}
+            </div>
+
+          </div>
           {mode === 'setup' && (
-            <div className="group">
+            <div className="group wide-only">
               <h2>가진 가구를 지금 자리에 놓아 주세요</h2>
               <p className="help">대략이면 충분해요. 빠듯한 곳이 나오면 그 치수만 다시 재 보라고 알려 드려요. 지금 방의 불편한 배치도 그대로 놓아 주세요.</p>
             </div>
           )}
 
           {mode === 'edit' && !readOnly && (
-            <div className="group actions">
+            <div className="group actions wide-only">
               <div className="row">
-                <button className="btn" type="button" onClick={() => { setAlt(true); track('alternatives_open'); }}>다른 배치도 보기</button>
+                <button className="btn" type="button" onClick={alternatives}>다른 배치도 보기</button>
                 {onWalk && <button className="btn" type="button" onClick={onWalk}>들어가 보기</button>}
                 {onFinish && <button className="btn primary" type="button" onClick={onFinish}>마무리</button>}
               </div>
@@ -461,22 +500,23 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
           )}
 
           {sel && !readOnly && (
-            <div className="group card">
+            <div className="group card chosen">
               <div className="item-head">
                 <b>{furnitureName(sel)}</b>
                 <span className="muted">{sel.width}×{sel.depth}cm{sel.kind === 'wardrobe' ? (sel.doorType === 'sliding' ? ' · 슬라이딩' : ' · 여닫이') : ''}</span>
+                <button className="phone close-tool" aria-label="선택 해제" onClick={() => openDrawer('items')}><X size={18}/></button>
               </div>
-              <div className="row">
-                <button className="btn" type="button" onClick={() => rotate(sel)} disabled={sel.locked}>↻ 돌리기</button>
-                <button className="btn" type="button" onClick={() => { commit({ type: 'setLock', id: sel.id, locked: !sel.locked }); track('lock', { on: !sel.locked }); }}>{sel.locked ? '잠금 풀기' : '잠그기'}</button>
-                <button className="btn" type="button" onClick={() => { if (commit({ type: 'remove', id: sel.id }, sel.id).ok) { setSelected(null); track('remove'); } }} disabled={sel.locked}>빼기</button>
+              <div className="row selection-actions">
+                <button className="btn" type="button" onClick={() => rotate(sel)} disabled={sel.locked}><RotateCw size={16}/>돌리기</button>
+                <button className="btn" type="button" onClick={() => { commit({ type: 'setLock', id: sel.id, locked: !sel.locked }); track('lock', { on: !sel.locked }); }}>{sel.locked ? <LockKeyholeOpen size={16}/> : <LockKeyhole size={16}/>}{sel.locked ? '잠금 풀기' : '잠그기'}</button>
+                <button className="btn" type="button" onClick={() => { if (commit({ type: 'remove', id: sel.id }, sel.id).ok) { setSelected(null); track('remove'); } }} disabled={sel.locked}><Trash2 size={16}/>빼기</button>
               </div>
               <div className="row">
                 <NumberField label="폭" value={sel.width} min={30} max={400} onChange={v => commit({ type: 'resize', id: sel.id, width: v, depth: sel.depth }, sel.id)} />
                 <NumberField label={sel.kind === 'bed' ? '길이' : '깊이'} value={sel.depth} min={30} max={400} onChange={v => commit({ type: 'resize', id: sel.id, width: sel.width, depth: v }, sel.id)} />
               </div>
               {mode === 'edit' && (
-                <div className="seg small" role="group" aria-label="가진 가구인지">
+                <div className="seg small ownership" role="group" aria-label="가진 가구인지">
                   <button type="button" aria-pressed={!!sel.owned} onClick={() => commit({ type: 'setOwned', id: sel.id, owned: true })}>가진 가구</button>
                   <button type="button" aria-pressed={!sel.owned} onClick={() => commit({ type: 'setOwned', id: sel.id, owned: false })}>새로 살 가구</button>
                 </div>
@@ -502,7 +542,8 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
             </div>
           )}
 
-          <div className="group">
+          <div className="group analysis">
+            <label className="check phone"><input type="checkbox" checked={showFloor} onChange={e => setShowFloor(e.target.checked)} />빈 바닥 보기</label>
             <span className="label">{readOnly ? `${emptyOriginal ? '빈방' : '원래 방'}의 불편` : '불편한 곳'}</span>
             {evaluation.issues.length === 0 && <p className="help">지금은 불편한 곳이 없어요.</p>}
             <ul className="issues">
@@ -546,8 +587,9 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
           )}
 
           {!readOnly && (
-            <div className="group">
-              <span className="label">{mode === 'setup' ? '가진 가구 꺼내기' : '가구 하나 더 꺼내 보기'}</span>
+            <div className="group sizes">
+              <button className="phone back-tool" onClick={() => openDrawer('items')}><ChevronLeft size={18}/>{KIND_LABEL[kindTab]} 크기 선택</button>
+              <span className="label wide-only">{mode === 'setup' ? '가진 가구 꺼내기' : '가구 하나 더 꺼내 보기'}</span>
               <div className="seg small">
                 {(['bed', 'desk', 'wardrobe'] as FurnitureKind[]).map(k => (
                   <button key={k} type="button" aria-pressed={kindTab === k} onClick={() => setKindTab(k)}>{KIND_LABEL[k]}</button>
@@ -566,7 +608,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
           )}
 
           {mode === 'edit' && !readOnly && (
-            <div className="group">
+            <div className="group saved">
               <span className="label">배치 저장</span>
               <form className="row" onSubmit={e => {
                 e.preventDefault();
@@ -584,7 +626,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
                       <b>{s.name}</b>
                       <span className="row tight">
                         <button className="link" type="button" onClick={() => { session.load(s.name); bump(); onChange(); say(`‘${s.name}’ 배치를 불러왔어요`); }}>불러오기</button>
-                        <button className="link" type="button" onClick={() => setCompareTo(s.name)}>비교</button>
+                        <button className="link" type="button" onClick={() => { setCompareTo(s.name); openDrawer('analysis'); }}>비교</button>
                         <button className="link" type="button" onClick={() => { session.deleteSave(s.name); bump(); onChange(); }}>지우기</button>
                       </span>
                     </li>
@@ -600,7 +642,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
           {readOnly && <p className="help">{emptyOriginal ? '빈방' : '원래 방'}이에요. 바꿀 수 없고, 같은 위치·확대로 바꿔본 방과 번갈아 볼 수 있어요.</p>}
 
           {mode === 'setup' && (
-            <div className="group">
+            <div className="group wide-only">
               <button className="btn primary big" type="button" onClick={onFinishSetup} disabled={working.furniture.length === 0}>
                 다 놓았어요 · 원래 방으로 저장
               </button>
@@ -608,6 +650,15 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
             </div>
           )}
         </aside>
+        <nav className="phone tool-dock" aria-label="배치 도구">
+          <button aria-pressed={['items','sizes','selected'].includes(active)} disabled={readOnly} onClick={() => openDrawer('items')}><Sofa/>가구</button>
+          <button aria-pressed={active === 'analysis'} onClick={() => openDrawer('analysis')}><ChartNoAxesColumn/>배치 확인</button>
+          {mode === 'edit' ? <>
+            <button disabled={readOnly} onClick={alternatives}><Sparkles/>추천</button>
+            <button disabled={readOnly} aria-pressed={active === 'saved'} onClick={() => openDrawer('saved')}><Bookmark/>저장</button>
+            {onWalk && <button disabled={readOnly} onClick={onWalk}><Box/>3D 체험</button>}
+          </> : <button onClick={onBackToRoom}><ArrowLeft/>방 입력</button>}
+        </nav>
       </div>
       {alt && (
         <AlternativesDialog room={room} working={working} onClose={() => setAlt(false)}

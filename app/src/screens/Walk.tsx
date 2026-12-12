@@ -1,3 +1,4 @@
+import { SlidersHorizontal, X, ArrowLeft } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
@@ -108,6 +109,7 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
   const [which, setWhich] = useState<'working' | 'original'>('working');
   const [showNarrow, setShowNarrow] = useState(true);
   const [finish, setFinish] = useState<Finish>('oak');
+  const [controls, setControls] = useState(false);
   const [eye, setEye] = useState(160);
   const [locked, setLocked] = useState(false);
   const [started, setStarted] = useState(false);
@@ -356,7 +358,7 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
       <main className="page narrow center">
         <h1>이 기기에서는 들어가 보기를 열 수 없어요</h1>
         <p className="muted">브라우저가 3D 그리기(WebGL)를 지원하지 않아요. 평면도로 확인해 주세요.</p>
-        <Link className="btn primary" to={data.back}>← {data.backLabel}</Link>
+        <Link className="btn primary" to={data.back}><ArrowLeft size={17}/>{data.backLabel}</Link>
       </main>
     );
   }
@@ -367,8 +369,8 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
   return (
     <div className="walk">
       <div ref={hostRef} className="walk-host" />
-      <div className="walk-top">
-        <Link className="btn small" to={data.back}>← {data.backLabel}</Link>
+      <div className="walk-top" data-controls={controls}>
+        <Link className="btn small" to={data.back}><ArrowLeft size={17}/>{data.backLabel}</Link>
         <b className="walk-title">{data.title}</b>
         {hasOriginal && data.original !== data.working && (
           <div className="seg small" role="group" aria-label="어느 방">
@@ -376,6 +378,9 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
             <button type="button" aria-pressed={which === 'working'} onClick={() => { setWhich('working'); track('walk_toggle', { to: 'working' }); }}>{data.workingLabel}</button>
           </div>
         )}
+        <button className="btn icon phone" aria-label="체험 설정" aria-expanded={controls} onClick={() => setControls(!controls)}>
+          {controls ? <X size={18}/> : <SlidersHorizontal size={18}/>}
+        </button>
         <label className="check small"><input type="checkbox" checked={showNarrow} onChange={e => setShowNarrow(e.target.checked)} />좁은 곳{narrow.length ? ` ${narrow.length}` : ''}</label>
         <label className="mini-select">눈높이
           <select value={eye} onChange={e => setEye(Number(e.target.value))}>

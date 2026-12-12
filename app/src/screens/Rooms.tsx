@@ -1,3 +1,5 @@
+import { Plus, Smartphone, ChevronRight } from 'lucide-react';
+import { Diorama } from '../components/StudioArt';
 import { useCallback, useEffect, useState } from 'react';
 import { errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -54,16 +56,16 @@ export function Rooms() {
   return (
     <div className="screen">
       <AppHeader />
-      <main className="page">
+      <main className="page room-library">
         {!auth.user && (
           <div className="banner">
-            <span>이 기기에만 저장돼요. 로그인하면 다른 기기에서도 이어서 하고, 공유 링크도 만들 수 있어요.</span>
-            <Link className="btn small primary" to="/signup">가입하기</Link>
+            <Smartphone size={17}/><span>이 기기에만 저장 중이에요</span>
+            <Link className="join" to="/signup">가입하기 <ChevronRight size={14}/></Link>
           </div>
         )}
         <div className="page-title">
-          <h1>내 방</h1>
-          <Link className="btn primary" to="/rooms/new">+ 새 방 시작</Link>
+          <h1>내 방 <small>{rooms?.length}</small></h1>
+          <Link className="btn primary" to="/rooms/new"><Plus size={18}/> 새 방 만들기</Link>
         </div>
         {error && (
           <div className="notice error row">
@@ -74,8 +76,8 @@ export function Rooms() {
         {!rooms && !error && <p className="help">방을 불러오는 중…</p>}
         {rooms && rooms.length === 0 && (
           <div className="empty">
-            <p>아직 만든 방이 없어요.</p>
-            <Link className="btn primary big" to="/rooms/new">첫 방 만들기</Link>
+            <Diorama empty host/><h2>첫 방을 만들어 볼까요?</h2><p>예시 방으로 가볍게 시작해도 좋아요.</p>
+            <Link className="cta" to="/rooms/new">시작하기 <ChevronRight/></Link>
           </div>
         )}
         <ul className="room-grid">
@@ -89,6 +91,7 @@ export function Rooms() {
               <div className="room-meta">
                 <div className="room-name-row">
                   <b className="room-name">{r.name}</b>
+                  {r.preview && <span className="thumbnail-size">{r.preview.room.width} × {r.preview.room.depth} cm</span>}
                   <div className="menu-wrap" onPointerDown={e => e.stopPropagation()}>
                     <button className="btn icon ghost" type="button" aria-label={`${r.name} 메뉴`} aria-expanded={menu === r.id}
                       onClick={() => setMenu(m => (m === r.id ? null : r.id))}>⋯</button>

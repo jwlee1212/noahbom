@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Layout, RecommendResult, Room } from '@noahbom/engine';
 import { PlanSvg } from './PlanSvg';
 
@@ -9,11 +10,18 @@ export function OptionsView({ room, result, ghosts, onChoose, chooseLabel }: {
   onChoose: (layout: Layout, index: number) => void;
   chooseLabel: string;
 }) {
+  const [choice, setChoice] = useState(0);
+  const visible = result.options[choice] ? choice : 0;
   return (
     <div className="options">
+      {result.options.length > 1 && <div className="phone seg option-tabs" role="group" aria-label="추천 배치 전환">
+        {result.options.map((_, i) => <button type="button" key={i} aria-pressed={visible === i} onClick={() => setChoice(i)}>
+          {i === 0 ? 'A안' : 'B안'}
+        </button>)}
+      </div>}
       <div className="option-grid">
         {result.options.map((o, i) => (
-          <article key={i} className="option-card">
+          <article key={i} className="option-card" data-selected={i === visible}>
             <header className="option-head">
               <b className="option-name">{i === 0 ? 'A안' : 'B안'}</b>
               {i === 0 && <span className="chip small">점수가 가장 높은 안</span>}

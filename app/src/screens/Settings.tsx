@@ -42,7 +42,7 @@ export function Settings() {
         <section className="card">
           <h2>화면과 소리</h2>
           <p className="help">이 기기에만 저장돼요.</p>
-          <Toggle label="마스코트 노아" desc="편집 화면 구석에서 반응해요" checked={prefs.mascot} onChange={v => setPrefs({ mascot: v })} />
+          <Toggle label="마스코트 노아" desc="가구를 옮길 때 반응해요" checked={prefs.mascot} onChange={v => setPrefs({ mascot: v })} />
           <Toggle label="효과음" desc="가구가 벽에 닿거나 놓일 때 작은 소리" checked={prefs.sound} onChange={v => { setPrefs({ sound: v }); if (v) setTimeout(() => play('ok'), 0); }} />
           <div className="setting-row">
             <span><b>움직임</b><small className="muted">반응 애니메이션을 줄일 수 있어요</small></span>
