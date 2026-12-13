@@ -1,6 +1,6 @@
 import {
   LayoutSession, evaluate,
-  type Furniture, type FurnitureKind, type Layout, type Priority, type Room, type SessionSnapshot,
+  type Furniture, type FurnitureKind, type Layout, type Priority, type Room, type RoomScan, type SessionSnapshot,
 } from '@noahbom/engine';
 import { defaultRoom, demoLayout, demoRoom } from '../demo';
 
@@ -30,6 +30,8 @@ export interface RoomDoc {
   phase: Phase;
   startFrom: 'current' | 'empty';
   room: Room;
+  /** 편집 전 관측값. AR 오차는 미검증이므로 실측값으로 간주하지 않는다. */
+  scan?: RoomScan;
   /** 지금 방 가구 놓기 단계(원래 방이 되기 전). */
   setup?: SessionSnapshot;
   /** 바꿔 보기 단계. */
@@ -73,7 +75,7 @@ export function docFromPlan(doc: RoomDoc, chosen: Layout): RoomDoc {
 
 export function layoutOf(doc: RoomDoc): Layout {
   if (doc.phase === 'edit') return doc.session?.working ?? { furniture: [] };
-  if (doc.phase === 'furniture') return doc.setup?.working ?? { furniture: [] };
+  if (doc.phase === 'furniture' || doc.phase === 'room') return doc.setup?.working ?? { furniture: [] };
   return { furniture: [] };
 }
 

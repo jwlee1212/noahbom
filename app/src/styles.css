@@ -520,3 +520,34 @@ button.save-badge { font-family: inherit; }
 .joystick { position: absolute; left: 22px; bottom: 28px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255, 255, 255, .22); border: 2px solid rgba(255, 255, 255, .55); touch-action: none; display: grid; place-items: center; }
 .joystick-knob { width: 52px; height: 52px; border-radius: 50%; background: rgba(255, 255, 255, .92); box-shadow: 0 4px 12px rgba(0, 0, 0, .25); pointer-events: none; }
 @media (max-width: 560px) { .walk-title { display: none; } .walk-map { width: 120px; } }
+
+/* iPhone 스캔 파일 가져오기 */
+.scan-entry { display: flex; align-items: center; gap: 16px; padding: 14px 22px; background: #fff5db; border: 1px solid #eed69a; border-radius: 16px; text-decoration: none; color: inherit; }
+.scan-entry img { width: 68px; }
+.scan-entry b, .scan-entry small { display: block; }
+.scan-entry b { font-size: 19px; }
+.scan-entry > :last-child { margin-left: auto; font-size: 24px; }
+.scan-page { width: min(920px, 100%); margin: auto; padding: 24px; word-break: keep-all; }
+.scan-page .brand-btn { text-decoration: none; }
+.scan-page nav { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 32px; }
+.scan-sheet { display: grid; grid-template-columns: 46% 1fr; background: var(--surface); border-radius: 24px; overflow: hidden; border: 1px solid var(--line); }
+.scan-art { background: #fff4d8; display: grid; place-items: center; padding: 24px; }
+.scan-art img { width: 85%; }
+.scan-art .plan-svg { max-height: 420px; }
+.scan-info { display: flex; flex-direction: column; padding: 40px 32px; gap: 15px; }
+.scan-info h1 { font-size: clamp(24px, 4vw, 32px); line-height: 1.25; }
+.scan-info p, .scan-info dl, .scan-info dd { margin: 0; }
+.scan-info .muted, .scan-info label { font-size: 14px; }
+.scan-origin { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.scan-mark { font-weight: 700; color: var(--navy); font-size: 13px; }
+.scan-info dl div { display: flex; justify-content: space-between; padding-block: 8px; border-bottom: 1px solid var(--line); }
+.scan-info dd { font-weight: bold; }
+.scan-info .link { align-self: center; }
+@media (max-width: 700px) {
+  .scan-page { padding: 16px; }
+  .scan-page nav { margin-bottom: 14px; }
+  .scan-sheet { grid-template-columns: 1fr; }
+  .scan-art { padding: 14px; }
+  .scan-art img, .scan-art .plan-svg { height: 23vh; width: 100%; object-fit: contain; }
+  .scan-info { padding: 22px; gap: 12px; }
+}

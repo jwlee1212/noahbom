@@ -20,3 +20,4 @@ export {
 } from './recommend.js';
 export { trySizes, resizeAnchored, resizeForMeasure, sizeChoiceLabel, type SizeGuide, type SizeTrial } from './sizes.js';
 export { issueFigure, type IssueFigure, type DimLine } from './measure.js';
+export { readScan, scanPlan, type RoomScan } from './scan.js';

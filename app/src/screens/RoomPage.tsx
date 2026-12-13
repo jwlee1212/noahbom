@@ -279,12 +279,15 @@ export function RoomPage({ id }: { id: string }) {
   );
 
   const extras = <>{renameModal}{conflictModal}{toast}</>;
-  const badge = <SaveBadge state={save} local={local} onRetry={() => { holdRef.current = false; void flushSave(); }} />;
+  const badge = <>
+    {doc.scan && <span className="scan-origin" title="스캔 치수에는 오차가 있을 수 있어요. 구매 전에는 실제 치수를 확인해 주세요.">스캔 추정</span>}
+    <SaveBadge state={save} local={local} onRetry={() => { holdRef.current = false; void flushSave(); }} />
+  </>;
 
   if (doc.phase === 'room') {
     return (
       <>
-        <RoomSetup initial={doc.room} hasFurniture={!!doc.setup?.working.furniture.length} onHome={home} startFrom={doc.startFrom} title={name}
+        <RoomSetup initial={doc.room} furniture={doc.setup?.working.furniture} scanned={!!doc.scan} onHome={home} startFrom={doc.startFrom} title={name}
           onNext={(room: Room) => {
             if (doc.startFrom === 'empty') goPhase({ ...doc, room, phase: 'plan', plan: doc.plan ?? DEFAULT_PLAN });
             else goPhase({ ...doc, room, phase: 'furniture', ...(doc.setup ? { setup: { ...doc.setup, room } } : {}) });

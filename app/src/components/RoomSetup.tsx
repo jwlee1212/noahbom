@@ -1,6 +1,7 @@
 import { ArrowLeft } from 'lucide-react';
 import { useRef, useState } from 'react';
-import type { Room, RoomDoor, Wall, WallSpan } from '@noahbom/engine';
+import { FurnitureShape } from './FurnitureShape';
+import type { Furniture, Room, RoomDoor, Wall, WallSpan } from '@noahbom/engine';
 import { clampOffset, nearestWall, roomViewBox, svgPoint, wallLength } from '../geom';
 import { NumberField } from './NumberField';
 import { RoomDefs, RoomFloor, RoomOpenings } from './RoomShell';
@@ -12,7 +13,8 @@ const WALL_NAME: Record<Wall, string> = { top: '위쪽 벽', bottom: '아래쪽 
 
 interface Props {
   initial: Room;
-  hasFurniture: boolean;
+  furniture?: Furniture[];
+  scanned?: boolean;
   onNext: (room: Room) => void;
   onHome: () => void;
   /** 빈방에서 시작하면 다음 단계가 '가구 고르기'. */
@@ -20,7 +22,7 @@ interface Props {
   title?: string;
 }
 
-export function RoomSetup({ initial, hasFurniture, onNext, onHome, startFrom = 'current', title }: Props) {
+export function RoomSetup({ initial, furniture = [], scanned, onNext, onHome, startFrom = 'current', title }: Props) {
   const step2 = startFrom === 'empty' ? '가구 고르기' : '가구 놓기';
   const [room, setRoom] = useState<Room>(initial);
   const [tool, setTool] = useState<Tool>('door');
@@ -108,6 +110,9 @@ export function RoomSetup({ initial, hasFurniture, onNext, onHome, startFrom = '
               <RoomDefs />
               <RoomFloor room={room} />
               <g opacity={hover ? 0.6 : 1}><RoomOpenings room={preview ?? room} /></g>
+              <g pointerEvents="none" opacity={0.75}>
+                {furniture.map(f => <FurnitureShape key={f.id} f={f} state="normal" selected={false} motion={false} />)}
+              </g>
               <text x={room.width / 2} y={room.depth / 2} textAnchor="middle" className="dim">{room.width} × {room.depth} cm</text>
             </svg>
           </div>
@@ -121,7 +126,8 @@ export function RoomSetup({ initial, hasFurniture, onNext, onHome, startFrom = '
               <NumberField label="가로" value={room.width} min={150} max={1000} onChange={v => setSize('width', v)} />
               <NumberField label="세로" value={room.depth} min={150} max={1000} onChange={v => setSize('depth', v)} />
             </div>
-            {hasFurniture && <p className="help">방 크기를 줄이면 벽 밖으로 나간 가구는 다음 단계에서 다시 옮겨 주세요.</p>}
+            {scanned && <p className="help">스캔한 치수는 추정값이에요. 방문 위치를 짚고 다음 단계에서 가구를 확인해 주세요.</p>}
+            {furniture.length > 0 && <p className="help">방 크기를 줄이면 벽 밖으로 나간 가구는 다음 단계에서 다시 옮겨 주세요.</p>}
           </div>
 
           <div className="group">

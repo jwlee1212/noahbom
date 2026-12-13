@@ -15,6 +15,7 @@ import { RoomPage } from './screens/RoomPage';
 import { Rooms } from './screens/Rooms';
 import { Settings } from './screens/Settings';
 import { SharedView } from './screens/SharedView';
+import { Scan } from './screens/Scan';
 import { Signup } from './screens/Signup';
 import { Welcome } from './screens/Welcome';
 import { Withdraw } from './screens/Withdraw';
@@ -63,6 +64,7 @@ function Routes() {
   let p: Record<string, string> | null;
   if (path === '/' || (needsRooms(path) && !allowed && !auth.expired)) screen = <Splash />;
   else if (path === '/welcome') screen = <Welcome />;
+  else if (path === '/scan') screen = <Scan />;
   else if (path === '/signup') screen = <Signup />;
   else if (path === '/login') screen = <Login />;
   else if (path === '/forgot') screen = <Forgot />;

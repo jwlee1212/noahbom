@@ -21,6 +21,7 @@ export function Welcome() {
       </div>
       <Diorama host/>
       <div className="entry">
+        <Link className="btn big" to="/scan">내 방 스캔 가져오기</Link>
         <button className="cta" onClick={start}>{auth.browsing ? '내 방으로 가기' : '로그인 없이 시작하기'}<ArrowRight size={22}/></button>
         {auth.offline ? <button className="link" onClick={() => void auth.refresh()}>로그인 연결 다시 시도</button> :
           <span>다른 기기에서도 이어 하려면 <Link to="/signup">회원가입</Link></span>}

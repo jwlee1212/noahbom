@@ -1,0 +1,106 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 77;
+ objects = {
+  A00000000000000000000001 = {
+   isa = PBXProject;
+   attributes = { LastUpgradeCheck = 1600; };
+   buildConfigurationList = A00000000000000000000011;
+   developmentRegion = ko;
+   knownRegions = (ko, en, Base);
+   mainGroup = A00000000000000000000002;
+   preferredProjectObjectVersion = 77;
+   productRefGroup = A00000000000000000000003;
+   targets = (A00000000000000000000005);
+  };
+  A00000000000000000000002 = {
+   isa = PBXGroup;
+   children = (A00000000000000000000007, A00000000000000000000008, A00000000000000000000003);
+   sourceTree = "<group>";
+  };
+  A00000000000000000000003 = {
+   isa = PBXGroup;
+   name = Products;
+   children = (A00000000000000000000004);
+   sourceTree = "<group>";
+  };
+  A00000000000000000000004 = {
+   isa = PBXFileReference;
+   explicitFileType = wrapper.application;
+   path = NoahScan.app;
+   sourceTree = BUILT_PRODUCTS_DIR;
+  };
+  A00000000000000000000005 = {
+   isa = PBXNativeTarget;
+   buildConfigurationList = A00000000000000000000012;
+   buildPhases = (A00000000000000000000006);
+   buildRules = ();
+   dependencies = ();
+   fileSystemSynchronizedGroups = (A00000000000000000000007, A00000000000000000000008);
+   name = NoahScan;
+   productName = NoahScan;
+   productReference = A00000000000000000000004;
+   productType = "com.apple.product-type.application";
+  };
+  A00000000000000000000006 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  A00000000000000000000007 = {isa = PBXFileSystemSynchronizedRootGroup; path = Scanner; sourceTree = "<group>"; };
+  A00000000000000000000008 = {isa = PBXFileSystemSynchronizedRootGroup; path = Geometry; sourceTree = "<group>"; };
+  A00000000000000000000011 = {
+   isa = XCConfigurationList;
+   buildConfigurations = (A00000000000000000000013, A00000000000000000000014);
+   defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
+  };
+  A00000000000000000000012 = {
+   isa = XCConfigurationList;
+   buildConfigurations = (A00000000000000000000015, A00000000000000000000016);
+   defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
+  };
+  A00000000000000000000013 = {
+   isa = XCBuildConfiguration;
+   buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; };
+   name = Debug;
+  };
+  A00000000000000000000014 = {
+   isa = XCBuildConfiguration;
+   buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; };
+   name = Release;
+  };
+  A00000000000000000000015 = {
+   isa = XCBuildConfiguration;
+   buildSettings = {
+    CODE_SIGN_STYLE = Automatic;
+    GENERATE_INFOPLIST_FILE = YES;
+    INFOPLIST_KEY_NSCameraUsageDescription = "바닥과 벽, 책상을 측정해요. 사진과 동영상은 저장하지 않아요.";
+    INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+    INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+    INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+    PRODUCT_BUNDLE_IDENTIFIER = com.noahbom.scan;
+    PRODUCT_NAME = NoahScan;
+    TARGETED_DEVICE_FAMILY = 1;
+    MARKETING_VERSION = 0.1;
+    CURRENT_PROJECT_VERSION = 1;
+   };
+   name = Debug;
+  };
+  A00000000000000000000016 = {
+   isa = XCBuildConfiguration;
+   buildSettings = {
+    CODE_SIGN_STYLE = Automatic;
+    GENERATE_INFOPLIST_FILE = YES;
+    INFOPLIST_KEY_NSCameraUsageDescription = "바닥과 벽, 책상을 측정해요. 사진과 동영상은 저장하지 않아요.";
+    INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+    INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+    INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+    PRODUCT_BUNDLE_IDENTIFIER = com.noahbom.scan;
+    PRODUCT_NAME = NoahScan;
+    TARGETED_DEVICE_FAMILY = 1;
+    MARKETING_VERSION = 0.1;
+    CURRENT_PROJECT_VERSION = 1;
+   };
+   name = Release;
+  };
+ };
+ rootObject = A00000000000000000000001;
+}

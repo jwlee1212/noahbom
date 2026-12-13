@@ -1,6 +1,5 @@
 import { ChevronRight, ArrowLeft, Sparkles } from 'lucide-react';
 import { Diorama } from '../components/StudioArt';
-import { usePrefs } from '../lib/prefs';
 import { useState } from 'react';
 import { errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -8,14 +7,15 @@ import { demoDoc, newDoc, type RoomDoc } from '../lib/doc';
 import { track } from '../lib/events';
 import { nextRoomName } from '../lib/rooms';
 import { Link, navigate, useLocation } from '../lib/router';
+import { usePrefs } from '../lib/prefs';
 import { useStore } from '../lib/useStore';
 import { AppHeader } from '../components/AppHeader';
 import { MigratePrompt } from '../components/MigratePrompt';
 
 export function NewRoom() {
-  const prefs = usePrefs();
   const auth = useAuth();
   const store = useStore();
+  const prefs = usePrefs();
   const { query } = useLocation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +45,11 @@ export function NewRoom() {
           <p className="muted">지금 방을 바꿔 보거나 새로 꾸며 보세요.</p>
         </div>
         {error && <p className="notice error">{error}</p>}
+        <Link to="/scan" className="scan-entry">
+          {prefs.mascot && <img src="/noa/noa-scan.png" alt="" />}
+          <span><b>내 방 스캔 가져오기</b><small>iPhone에서 저장한 방과 책상을 모형으로 확인해요.</small></span>
+          <span aria-hidden>→</span>
+        </Link>
         <div className="start-cards">
           <button className="start-card" type="button" disabled={busy} onClick={() => void start('current')}>
             <Diorama/>

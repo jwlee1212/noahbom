@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "unit": "cm",
+  "source": "ar",
+  "scanId": "demo-320-400",
+  "room": { "width": 320, "depth": 400 },
+  "furniture": [
+    { "id": "desk-1", "kind": "desk", "x": 74, "y": 0, "width": 120, "depth": 60, "height": 74, "rotation": 0 }
+  ]
+}
