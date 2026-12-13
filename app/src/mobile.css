@@ -259,6 +259,9 @@ a {color:var(--navy)}
   .studio .sizes .chips {gap:8px}
   .panel .group .seg {min-width:0}
   .panel .group .seg button {white-space:normal}
+  /* 방향 버튼 거리·후보 문 구성은 짧은 낱말이라 한 줄로 둔다 */
+  .panel .group :is(.nudge,.cand-edit) .seg {flex:none}
+  .panel .group :is(.nudge,.cand-edit) .seg button {white-space:nowrap;padding-inline:10px}
   .studio .group.chosen .num-box em {white-space:nowrap}
   .panel .num-box em {flex:none}
   .room-library:has(.empty) .page-title .btn {display:none}

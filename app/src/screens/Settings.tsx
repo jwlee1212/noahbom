@@ -251,7 +251,9 @@ function GuestSection({ say }: { say: (t: string) => void }) {
           <p>방 {count}개와 저장한 배치가 지워지고 되돌릴 수 없어요.</p>
           <div className="row end">
             <button className="btn" type="button" onClick={() => setConfirmClear(false)}>취소</button>
-            <button className="btn danger-fill" type="button" onClick={() => { localRooms.clear(); setCount(0); setConfirmClear(false); say('이 기기의 방을 지웠어요'); }}>모두 지우기</button>
+            <button className="btn danger-fill" type="button" onClick={() => {
+              localRooms.clear().then(() => { setCount(0); setConfirmClear(false); say('이 기기의 방을 지웠어요'); }, () => say('지우지 못했어요. 다시 시도해 주세요'));
+            }}>모두 지우기</button>
           </div>
         </Modal>
       )}

@@ -15,12 +15,17 @@ export function rectToPolygon(r: Rect): Polygon {
 /**
  * 중심 center, 반지름 r, 각도 from→to(라디안, 화면 좌표: 0 = +x, π/2 = +y)인 부채꼴.
  * 90° 이하의 부채꼴은 볼록이므로 SAT로 겹침을 판정할 수 있다.
+ * outer이면 호 위 꼭짓점을 조금 바깥으로 밀어 다각형이 실제 부채꼴을 감싸게 한다(기획서 8-2: 호 중간이 스치는 경우를 놓치지 않게).
  */
-export function sectorPolygon(center: Point, r: number, from: number, to: number, segments: number): Polygon {
+export function sectorPolygon(center: Point, r: number, from: number, to: number, segments: number, outer = false): Polygon {
   const pts: Polygon = [{ ...center }];
-  for (let i = 0; i <= segments; i++) {
-    const a = from + ((to - from) * i) / segments;
-    pts.push({ x: center.x + r * Math.cos(a), y: center.y + r * Math.sin(a) });
+  const n = Math.max(1, segments);
+  const R = outer && n > 1 ? r / Math.cos(Math.abs(to - from) / n / 2) : r;
+  for (let i = 0; i <= n; i++) {
+    const a = from + ((to - from) * i) / n;
+    // 양 끝(닫힌 문짝·열린 문짝 선분)은 실제 길이로 둔다.
+    const rr = i === 0 || i === n ? r : R;
+    pts.push({ x: center.x + rr * Math.cos(a), y: center.y + rr * Math.sin(a) });
   }
   return pts;
 }
@@ -79,6 +84,53 @@ export function polygonDistance(a: Polygon, b: Polygon): number {
         best = Math.min(best, pointSegmentDistance(v, t[i]!, t[(i + 1) % t.length]!));
       }
     }
+  }
+  return best;
+}
+
+/**
+ * 두 볼록 다각형 사이의 부호 있는 간격. 떨어져 있으면 최소 거리(양수), 겹치면 떼어 내는 데 필요한 최소 이동 거리(음수).
+ * 선분(꼭짓점 두 개)도 볼록 다각형으로 다룬다.
+ */
+export function signedGap(a: Polygon, b: Polygon): number {
+  let depth = Infinity;
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i]!, q = poly[(i + 1) % poly.length]!;
+      let ax = -(q.y - p.y), ay = q.x - p.x;
+      const len = Math.hypot(ax, ay);
+      if (len < 1e-9) continue;
+      ax /= len; ay /= len;
+      const [amin, amax] = project(a, ax, ay);
+      const [bmin, bmax] = project(b, ax, ay);
+      const d = Math.min(amax - bmin, bmax - amin);
+      if (d <= 0) return polygonDistanceRaw(a, b);
+      if (d < depth) depth = d;
+    }
+  }
+  return -depth;
+}
+
+function polygonDistanceRaw(a: Polygon, b: Polygon): number {
+  let best = Infinity;
+  for (const [s, t] of [[a, b], [b, a]] as const) {
+    for (const v of s) {
+      for (let i = 0; i < t.length; i++) {
+        best = Math.min(best, pointSegmentDistance(v, t[i]!, t[(i + 1) % t.length]!));
+      }
+    }
+  }
+  return best;
+}
+
+/** 다각형과 방 벽 사이 부호 있는 간격(안쪽이면 양수, 벽을 뚫고 나가면 음수). skip 벽은 보지 않는다. */
+export function wallGap(p: Polygon, r: Rect, skip?: 'top' | 'right' | 'bottom' | 'left'): number {
+  let best = Infinity;
+  for (const v of p) {
+    if (skip !== 'left') best = Math.min(best, v.x - r.x);
+    if (skip !== 'top') best = Math.min(best, v.y - r.y);
+    if (skip !== 'right') best = Math.min(best, r.x + r.w - v.x);
+    if (skip !== 'bottom') best = Math.min(best, r.y + r.h - v.y);
   }
   return best;
 }

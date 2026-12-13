@@ -2,15 +2,21 @@ import { ArrowLeft, ChevronDown, ChevronUp, Undo2, Redo2, Sofa, ChartNoAxesColum
 import { ObjectArt } from './StudioArt';
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import {
-  allClearances, analyzePassage, checkPlacement, evaluate, footprint, furnitureName, resizeForMeasure, snapToWalls, withJosa,
-  type ApplyResult, type Furniture, type FurnitureKind, type Issue, type Layout, type LayoutOp, type LayoutSession, type Room, type Rotation,
+  actionsOf, allClearances, analyzePassage, chairPull, checkPlacement, doorOpening, evaluate, fixtureRect, footprint, furnitureName,
+  issueFigure, leafAt, m2, minimalMoves, parseActionId, pointRectDistance, resizeForMeasure, snapToWalls, sweepTo, withJosa,
+  type ApplyResult, type SizeTrial, type Evaluation, type Furniture, type FurnitureKind, type Issue, type Layout, type LayoutOp, type LayoutSession,
+  type MoveCandidate, type MoveSearch, type Point, type Rect, type Room, type Rotation,
 } from '@noahbom/engine';
 import { track } from '../lib/events';
+import { useLocation } from '../lib/router';
 import { play } from '../lib/sound';
 import { findSpot, roomViewBox, svgPoint } from '../geom';
 import { KIND_LABEL, PRESETS, nextName, presetName, type Preset } from '../presets';
 import { AlternativesDialog } from './AlternativesDialog';
-import { FurnitureShape, type ShapeState } from './FurnitureShape';
+import { FurnitureShape, type Pose, type ShapeState } from './FurnitureShape';
+import { IssueList } from './IssueList';
+import { MovesPanel } from './MovesPanel';
+import { countByVerdict, sortIssues, worstByAction, worstById } from '../verdict';
 import { Mascot, type Mood } from './Mascot';
 import { MeasureGuide } from './MeasureGuide';
 import { NumberField } from './NumberField';
@@ -85,25 +91,31 @@ const REASON: Record<string, string> = {
   duplicateId: '이미 있는 가구예요',
 };
 
-/** 불편 key에서 빨갛게/노랗게 칠할 동작 공간(kind:owner)을 뽑는다. */
-function zoneStatus(issues: Issue[]): Map<string, 'bad' | 'warn'> {
-  const m = new Map<string, 'bad' | 'warn'>();
+/** 물리적 충돌 두 본체가 겹친 곳(빗금). */
+function overlaps(room: Room, layout: Layout, issues: Issue[]): Rect[] {
+  const rectOf = (id: string): Rect | null => {
+    const f = layout.furniture.find(o => o.id === id);
+    if (f) return footprint(f);
+    const fx = room.fixtures?.find(o => o.id === id);
+    return fx ? fixtureRect(fx) : null;
+  };
+  const out: Rect[] = [];
   for (const i of issues) {
-    if (i.key.startsWith('clearance-pair:')) {
-      for (const tag of i.key.slice('clearance-pair:'.length).split('|')) m.set(tag, 'bad');
-    } else if (i.key.startsWith('clearance:')) {
-      const [, kind, owner] = i.key.split(':');
-      m.set(`${kind}:${owner}`, 'bad');
-    }
+    if (i.type !== 'collision' || i.verdict !== 'collision' || i.ids.length !== 2) continue;
+    const a = rectOf(i.ids[0]!), b = rectOf(i.ids[1]!);
+    if (!a || !b) continue;
+    const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+    const w = Math.min(a.x + a.w, b.x + b.w) - x, h = Math.min(a.y + a.h, b.y + b.h) - y;
+    if (w > 0.5 && h > 0.5) out.push({ x, y, w, h });
   }
-  for (const i of issues) {
-    const p = i.key.split(':');
-    if (p[0] === 'tight' && p.length === 4) {
-      const tag = `${p[1]}:${p[2]}`;
-      if (!m.has(tag)) m.set(tag, 'warn');
-    }
-  }
-  return m;
+  return out;
+}
+
+/** 통로 문장(방문이 없으면 검사하지 않았다고 말한다). */
+function passageText(ev: Evaluation): string {
+  if (!ev.passageChecked) return '방문이 없어 통로는 안 봤어요';
+  if (ev.passageWidth === null) return '막힘';
+  return ev.passageWidth >= 100 ? '넉넉해요' : `${ev.passageWidth}cm`;
 }
 
 function sameSpot(a: Furniture, b: Furniture): boolean {
@@ -114,10 +126,23 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   const room = session.room;
   const [rev, bump] = useReducer((x: number) => x + 1, 0);
   const [view, setView] = useState<'working' | 'original'>('working');
-  const [selected, setSelected] = useState<string | null>(null);
+  // 1인칭에서 ‘평면에서 보기’로 오면 그 가구를 고른 채 연다.
+  const loc = useLocation();
+  const [selected, setSelected] = useState<string | null>(() => {
+    const id = loc.query.get('select');
+    return id && session.working.furniture.some(f => f.id === id) ? id : null;
+  });
   const [drag, setDrag] = useState<Drag | null>(null);
   const [fx, setFx] = useState<Record<string, Fx>>({});
-  const [motion, setMotion] = useState<string | null>(null);
+  /** 눌러 보기: 의자를 빼 둔 책상, 열어 둔 옷장·방문(연 순서), 밀어 연 슬라이딩 옷장. */
+  const [chairsOut, setChairsOut] = useState<string[]>([]);
+  const [opened, setOpened] = useState<string[]>([]);
+  const [slid, setSlid] = useState<string[]>([]);
+  const [hit, setHit] = useState<{ at: Point; n: number } | null>(null);
+  const [poked, setPoked] = useState(0);
+  /** ‘둘 다 쓰고 싶어요’: 고른 문제, 찾은 안, 미리보기 중인 안. */
+  const [moves, setMoves] = useState<{ key: string; title: string; res: MoveSearch | null } | null>(null);
+  const [preview, setPreview] = useState<MoveCandidate | null>(null);
   const [tok, setTok] = useState<{ id: string; side: Side; n: number } | null>(null);
   /** 놓을 수 없는 곳에 내려놓았을 때 잠깐 그 자리에서 흔들리게 하는 위치. */
   const [bounce, setBounce] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -130,6 +155,8 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   const sheet = useRef<HTMLElement>(null);
   const [kindTab, setKindTab] = useState<FurnitureKind>('bed');
   const [saveName, setSaveName] = useState('');
+  /** 방향 버튼 한 번에 옮길 거리(cm). */
+  const [step, setStep] = useState(10);
   const [alt, setAlt] = useState(false);
   const [measure, setMeasure] = useState<string | null>(null);
   const [cheer, setCheer] = useState(false);
@@ -161,25 +188,189 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   const working = useMemo(() => session.working, [session, rev]);
   const base: Layout = readOnly ? session.original : working;
   const shown: Layout = useMemo(() => {
+    if (!readOnly && preview) return preview.layout;
     const at = readOnly ? null : drag ?? bounce;
     if (!at) return base;
     return { furniture: base.furniture.map(f => (f.id === at.id ? { ...f, x: at.x, y: at.y } : f)) };
-  }, [base, drag, bounce, readOnly]);
+  }, [base, drag, bounce, readOnly, preview]);
 
   const evaluation = useMemo(() => evaluate(room, shown, session.criteria), [room, shown, session]);
   const clearances = useMemo(() => allClearances(room, shown, session.criteria), [room, shown, session]);
-  const zones = useMemo(() => zoneStatus(evaluation.issues), [evaluation]);
-  const badIds = useMemo(() => new Set(evaluation.issues.filter(i => i.severity === 'conflict').flatMap(i => i.ids)), [evaluation]);
-  const warnIds = useMemo(() => new Set(evaluation.issues.filter(i => i.severity === 'warning').flatMap(i => i.ids)), [evaluation]);
+  const issues = useMemo(() => sortIssues(evaluation.issues), [evaluation]);
+  const byAction = useMemo(() => worstByAction(evaluation.issues), [evaluation]);
+  const byId = useMemo(() => worstById(evaluation.issues), [evaluation]);
+  const hatch = useMemo(() => overlaps(room, shown, evaluation.issues), [room, shown, evaluation]);
   const dragged = drag ? shown.furniture.find(f => f.id === drag.id) : undefined;
   const dragInvalid = dragged ? !checkPlacement(room, shown, dragged).ok : false;
   // 길이 좁은 곳: 가장 좁은 자리에 노란 치수선
   const narrow = useMemo(() => {
     if (!evaluation.issues.some(i => i.type === 'passage')) return [];
     const p = analyzePassage(room, shown, session.criteria, { detail: true });
-    return p.perFurniture.filter(x => x.width !== null && x.width < session.criteria.passageWidth && x.narrow).map(x => x.narrow!)
+    return p.perFurniture.filter(x => x.status !== 'ok' && x.narrow).map(x => x.narrow!)
       .filter((n, i, arr) => arr.findIndex(o => Math.hypot(o.at.x - n.at.x, o.at.y - n.at.y) < 15) === i);
   }, [evaluation, room, shown, session]);
+
+  // 눌러 보기 상태를 지금 배치에서 다시 계산한다(옮기면 열리는 각도·빠지는 길이도 바뀐다).
+  const motionState = useMemo(() => {
+    const crit = session.criteria;
+    const desks = chairsOut.filter(id => shown.furniture.some(f => f.id === id && f.kind === 'desk'));
+    const open = new Map<string, number>();
+    for (const owner of opened) {
+      for (const a of actionsOf(room, shown, crit, new Set([owner]))) {
+        if (!a.swing) continue;
+        open.set(a.id, doorOpening(room, shown, a.id, { chairsOut: desks, doorsOpen: open }, crit).angle);
+      }
+    }
+    const reach = new Map<string, number>();
+    for (const id of desks) reach.set(id, chairPull(room, shown, id, { chairsOut: desks.filter(x => x !== id), doorsOpen: open }, crit).reach);
+    return { desks, open, reach };
+  }, [chairsOut, opened, room, shown, session]);
+  const poseOf = (f: Furniture): Pose | undefined => {
+    if (f.kind === 'desk') return motionState.reach.has(f.id) ? { chair: motionState.reach.get(f.id)! } : undefined;
+    if (f.kind !== 'wardrobe') return undefined;
+    if (f.doorType === 'sliding') return slid.includes(f.id) ? { slide: true } : undefined;
+    const leaves = actionsOf(room, shown, session.criteria, new Set([f.id])).filter(a => a.swing).map(a => motionState.open.get(a.id) ?? 0);
+    return leaves.some(a => a > 0) ? { leaves } : undefined;
+  };
+  const roomDoorsOpen = room.doors.flatMap(d => {
+    const a = actionsOf(room, shown, session.criteria, new Set([d.id])).find(x => x.swing);
+    const deg = a ? motionState.open.get(a.id) : undefined;
+    return a?.swing && deg !== undefined ? [{ id: d.id, leaf: leafAt(a.swing, deg), sweep: sweepTo(a.swing, deg, session.criteria) }] : [];
+  });
+  useEffect(() => {
+    if (!hit) return;
+    const h = setTimeout(() => setHit(x => (x === hit ? null : x)), 2600);
+    return () => clearTimeout(h);
+  }, [hit]);
+  useEffect(() => {
+    if (!poked) return;
+    const h = setTimeout(() => setPoked(0), 1400);
+    return () => clearTimeout(h);
+  }, [poked]);
+
+  /** 누르면 의자를 넣고 빼거나 문을 연다. 걸린 곳에 점을 찍고 한 문장으로 알린다. */
+  const poke = (owner: string) => {
+    const crit = session.criteria;
+    const f = shown.furniture.find(o => o.id === owner);
+    const door = room.doors.find(d => d.id === owner);
+    const mark = (at?: Point) => setHit(h => (at ? { at, n: (h?.n ?? 0) + 1 } : null));
+    setPoked(n => n + 1);
+    if (f?.kind === 'desk') {
+      if (chairsOut.includes(f.id)) { setChairsOut(l => l.filter(x => x !== f.id)); mark(); say('의자를 넣었어요'); return; }
+      const others = motionState.desks;
+      const r = chairPull(room, shown, f.id, { chairsOut: others, doorsOpen: motionState.open }, crit);
+      setChairsOut(l => [...l, f.id]);
+      mark(r.hit?.at);
+      say(r.message);
+      track('poke', { kind: 'chair', reach: r.reach });
+      return;
+    }
+    if (f?.kind === 'wardrobe' && f.doorType === 'sliding') {
+      const on = slid.includes(f.id);
+      setSlid(l => (on ? l.filter(x => x !== f.id) : [...l, f.id]));
+      if (!on) {
+        const front = evaluation.issues.find(i => i.actions?.includes(`slidingFront:${f.id}`));
+        say(front?.message ?? '슬라이딩 문은 앞에 설 자리만 있으면 돼요');
+      } else say('옷장 문을 닫았어요');
+      mark();
+      return;
+    }
+    if (f?.kind === 'wardrobe' || door) {
+      const id = (f ?? door)!.id;
+      if (opened.includes(id)) { setOpened(l => l.filter(x => x !== id)); mark(); say(f ? '옷장 문을 닫았어요' : '방문을 닫았어요'); return; }
+      const open = new Map(motionState.open);
+      const results = actionsOf(room, shown, crit, new Set([id])).filter(a => a.swing).map(a => {
+        const o = doorOpening(room, shown, a.id, { chairsOut: motionState.desks, doorsOpen: open }, crit);
+        open.set(a.id, o.angle);
+        return o;
+      });
+      if (!results.length) { say('바깥으로 여는 문이라 방 안에서는 걸릴 게 없어요'); return; }
+      setOpened(l => [...l, id]);
+      const stuck = results.find(o => o.angle < 90);
+      mark(stuck?.hit?.at);
+      say((stuck ?? results[0]!).message);
+      track('poke', { kind: f ? 'wardrobeDoor' : 'roomDoor', angle: Math.min(...results.map(o => o.angle)) });
+    }
+  };
+
+  const pokeRef = useRef(poke);
+  pokeRef.current = poke;
+
+  /** 고른 규격·후보로 바꿔 놓는다(되돌리기 가능). */
+  const applySize = (t: SizeTrial, f: Furniture): Layout | null => {
+    const layout = { furniture: working.furniture.map(o => (o.id === f.id ? { ...t.furniture } : o)) };
+    if (!commit({ type: 'arrange', layout }, f.id).ok) return null;
+    track('size_pick', { kind: f.kind, label: t.choice.label ?? '' });
+    return layout;
+  };
+
+  /**
+   * ‘어디가 닿나요?’(기획서 9-3): 후보를 놓고, 막는 쪽을 끝 상태로 둔 뒤 막히는 동작을 눌러 본다.
+   * 예: 의자를 빼 둔 채 옷장 문을 열면 문이 의자에서 멈추고 닿는 곳에 점이 찍힌다.
+   */
+  const showWhere = (t: SizeTrial, f: Furniture) => {
+    const layout = applySize(t, f);
+    if (!layout) return;
+    const issue = evaluate(room, layout, session.criteria).issues.find(i => i.key === t.issueKey);
+    const [end, sweep] = (issue?.between ?? []).map(r => (r.t === 'action' ? parseActionId(r.id) : null));
+    setOpened([]); setSlid([]); setChairsOut([]); setHit(null);
+    if (!end || !sweep) { say(t.note); return; }
+    if (end.kind === 'chair') setChairsOut([end.ownerId]);
+    else if (end.kind === 'slidingFront') setSlid([end.ownerId]);
+    else setOpened([end.ownerId]);
+    setExpanded(false); // 휴대폰: 시트를 내려 평면이 보이게
+    setTimeout(() => pokeRef.current(sweep.ownerId), 80);
+  };
+
+  const solve = (i: Issue) => {
+    setPreview(null);
+    setMoves({ key: i.key, title: i.message, res: null });
+    setDrawer('analysis'); setSelected(null);
+    // 휴대폰: 아래 시트를 펼치고 맨 위(안 카드)로 올린다.
+    setExpanded(true);
+    requestAnimationFrame(() => sheet.current?.scrollTo({ top: 0, behavior: 'smooth' }));
+    // 그림을 먼저 그리고 찾는다(수십 번 판정).
+    setTimeout(() => {
+      const owners = working.furniture.filter(f => i.ids.includes(f.id));
+      const res = minimalMoves(room, working, i.key, session.criteria, { allowSwap: owners.some(f => !f.owned && f.kind === 'wardrobe') });
+      setMoves(m => (m && m.key === i.key ? { ...m, res } : m));
+      track('moves_open', { n: res.candidates.length, checks: res.tried.reduce((s, t) => s + t.checks, 0) });
+    }, 30);
+  };
+  const closeMoves = () => { setMoves(null); setPreview(null); };
+
+  const recordMeasure = (f: Furniture, field: 'width' | 'depth', value: number) => {
+    if (f.locked) { say('잠근 가구예요. 잠금을 풀면 잰 크기로 바꿀 수 있어요'); return; }
+    const w = field === 'width' ? value : f.width, d = field === 'depth' ? value : f.depth;
+    const g = w === f.width && d === f.depth ? f : resizeForMeasure(room, working, f.id, w, d, session.criteria);
+    if (!g) { say('그 크기로는 지금 자리에 들어가지 않아요. 가구를 조금 옮긴 뒤 다시 넣어 보세요'); play('nope'); return; }
+    const r = session.recordMeasurement(f.id, { width: w, depth: d, measured: [field] }, g);
+    if (!r.ok) { say(REASON[r.reason] ?? '할 수 없어요'); play('nope'); return; }
+    bump(); onChange();
+    say(`${withJosa(furnitureName(f), '은/는')} 잰 ${field === 'width' ? '폭' : f.kind === 'bed' ? '길이' : '깊이'} ${value}cm로 적었어요`);
+    track('measure_input', { field });
+  };
+  const recordGap = (i: Issue, value: number) => {
+    const f = working.furniture.find(o => o.id === i.ask?.id);
+    const line = issueFigure(room, working, i).gapLine;
+    if (!f || !line) { say('이 간격은 가구를 직접 옮겨 맞춰 주세요'); return; }
+    if (f.locked) { say(REASON.locked!); return; }
+    const fp = footprint(f);
+    const [near, far] = pointRectDistance(line.from, fp) <= pointRectDistance(line.to, fp) ? [line.from, line.to] : [line.to, line.from];
+    const len = Math.hypot(near.x - far.x, near.y - far.y);
+    if (len < 0.5) { say('두 곳이 붙어 있어 어느 쪽으로 옮길지 알 수 없어요. 가구를 직접 옮겨 맞춰 주세요'); return; }
+    const delta = value - (i.gap ?? len);
+    const x = Math.round((f.x + ((near.x - far.x) / len) * delta) * 2) / 2, y = Math.round((f.y + ((near.y - far.y) / len) * delta) * 2) / 2;
+    const r = session.recordPosition(f.id, x, y);
+    if (!r.ok) {
+      say(r.reason === 'invalidPlacement' && !r.placement ? '옮겨 본 자리는 잴 수 없어요. 원래 방 자리에서 재 주세요' : REASON[r.reason] ?? '할 수 없어요');
+      play('nope');
+      return;
+    }
+    bump(); onChange();
+    say(`잰 간격 ${value}cm에 맞춰 ${withJosa(furnitureName(f), '을/를')} 고쳐 놓았어요`);
+    track('measure_input', { field: 'gap' });
+  };
 
   const saves = useMemo(() => session.listSaves(), [session, rev]);
   useEffect(() => {
@@ -209,7 +400,8 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   };
   const nudge = (f: Furniture, dx: number, dy: number) => {
     const p = snapToWalls(room, { ...f, x: f.x + dx, y: f.y + dy }, 0);
-    if (commit({ type: 'place', id: f.id, x: p.x, y: p.y }, f.id).ok) track('nudge');
+    if (p.x === f.x && p.y === f.y) { say('그쪽은 벽이라 더 갈 수 없어요'); playFx(f.id, 'shake'); return; }
+    if (commit({ type: 'place', id: f.id, x: p.x, y: p.y }, f.id).ok) track('nudge', { step: Math.abs(dx || dy) });
   };
   const undo = () => { if (session.undo()) { bump(); onChange(); track('undo'); } };
   const redo = () => { if (session.redo()) { bump(); onChange(); track('redo'); } };
@@ -253,6 +445,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
     e.stopPropagation();
     setSelected(f.id);
     if (readOnly) { say('원래 방은 바꿀 수 없어요. 바꿔본 방에서 옮겨 보세요'); return; }
+    if (preview) { say('미리보기 중이에요. ‘이렇게 옮기기’나 ‘미리보기 끄기’를 눌러 주세요'); return; }
     if (f.locked) { playFx(f.id, 'shake'); say(REASON.locked!); play('nope'); return; }
     if (bounce) return;
     const svg = svgRef.current;
@@ -285,10 +478,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
     const f = working.furniture.find(o => o.id === d.id);
     if (!f) return;
     if (!d.moved) {
-      if (f.kind !== 'bed') {
-        setMotion(f.id);
-        setTimeout(() => setMotion(m => (m === f.id ? null : m)), 1600);
-      }
+      if (f.kind !== 'bed') poke(f.id);
       return;
     }
     const ms = Math.round(performance.now() - d.startedAt);
@@ -310,7 +500,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
     const r = commit({ type: 'place', id: f.id, x: d.x, y: d.y }, f.id);
     if (r.ok) {
       const after = evaluate(room, session.working, session.criteria);
-      const clean = !after.issues.some(i => i.severity === 'conflict' && i.ids.includes(f.id));
+      const clean = !after.issues.some(i => i.ids.includes(f.id));
       playFx(f.id, clean ? 'land-ok' : 'land');
       play(clean ? 'ok' : 'drop');
       if (clean) setCheer(true);
@@ -319,10 +509,8 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   };
 
   const stateOf = (f: Furniture): ShapeState => {
-    if (drag?.id === f.id && drag.moved) return dragInvalid || badIds.has(f.id) ? 'bad' : 'ok';
-    if (badIds.has(f.id)) return 'bad';
-    if (warnIds.has(f.id)) return 'warn';
-    return 'normal';
+    if (drag?.id === f.id && drag.moved) return dragInvalid ? 'collision' : byId.get(f.id) ?? 'ok';
+    return byId.get(f.id) ?? 'normal';
   };
 
   const ghosts = mode === 'edit' && !readOnly
@@ -334,9 +522,13 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
 
   const ff = evaluation.freeFloor;
   const prefix = mode === 'setup' ? '지금 방에서도 ' : '';
-  const conflicts = evaluation.issues.filter(i => i.severity === 'conflict');
-  const warnings = evaluation.issues.filter(i => i.severity === 'warning');
-  const mood: Mood = drag?.moved ? 'push' : cheer ? 'wipe' : 'idle';
+  const counts = countByVerdict(evaluation.issues);
+  const heavy = counts.collision + counts.blocked, mid = counts.conditional + counts.tight;
+  const chipTone = heavy ? 'bad' : mid ? 'warn' : counts.uncertain ? 'info' : 'good';
+  const chipText = evaluation.issues.length
+    ? [heavy && `불편 ${heavy}곳`, mid && `주의 ${mid}곳`, counts.uncertain && `확인 필요 ${counts.uncertain}곳`].filter(Boolean).join(' · ')
+    : '불편한 곳이 없어요';
+  const mood: Mood = drag?.moved ? 'push' : cheer ? 'wipe' : poked ? 'stepback' : preview ? 'compare' : 'idle';
   const emptyOriginal = session.original.furniture.length === 0;
 
   const active = readOnly ? 'analysis' : sel ? 'selected' : drawer;
@@ -382,6 +574,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
         <section className="canvas-card">
           <div className={`canvas-frame ${readOnly ? 'is-original' : ''}`}>
             {readOnly && <span className="badge-original">{emptyOriginal ? '빈방' : '원래 방'} · 읽기 전용</span>}
+            {!readOnly && preview && <span className="preview-badge">미리보기 · {preview.label}</span>}
             <svg ref={svgRef} viewBox={roomViewBox(room)} className="room-svg"
               onPointerDown={() => { setSelected(null); setExpanded(false); }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}
               role="img" aria-label="살짝 기울인 탑뷰로 그린 방. 가구를 끌어 옮길 수 있어요.">
@@ -390,22 +583,42 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
               {showFloor && ff.w > 0 && (
                 <g className="free-floor" pointerEvents="none">
                   <rect x={ff.x + 3} y={ff.y + 3} width={ff.w - 6} height={ff.h - 6} rx={10} />
-                  <text x={ff.x + ff.w / 2} y={ff.y + ff.h / 2 + 3} textAnchor="middle">빈 바닥 {Math.round(ff.w)}×{Math.round(ff.h)}</text>
+                  <text x={ff.x + ff.w / 2} y={ff.y + ff.h / 2 + 3} textAnchor="middle">넓게 펼 곳 {Math.round(ff.w)}×{Math.round(ff.h)}</text>
                 </g>
               )}
               <RoomOpenings room={room} />
-              {ghosts.map(g => {
+              {ghosts.filter(g => !preview || g.id !== preview.id).map(g => {
                 const r = footprint(g);
                 return <rect key={`g-${g.id}`} className="ghost" x={r.x} y={r.y} width={r.w} height={r.h} rx={5} pointerEvents="none" />;
               })}
+              {preview && (() => {
+                const from = working.furniture.find(o => o.id === preview.id);
+                if (!from) return null;
+                const a = footprint(from);
+                return <rect className="move-from" x={a.x} y={a.y} width={a.w} height={a.h} rx={5} pointerEvents="none" />;
+              })()}
               <g className="zones" pointerEvents="none">
                 {clearances.map((cl, i) => {
-                  const st = zones.get(`${cl.kind}:${cl.ownerId}`);
-                  const focus = cl.ownerId === selected || cl.ownerId === drag?.id || cl.ownerId === motion;
+                  const v = byAction.get(cl.action);
+                  const focus = cl.ownerId === selected || cl.ownerId === drag?.id;
                   return <polygon key={i} points={cl.polygon.map(p => `${p.x},${p.y}`).join(' ')}
-                    className={`zone ${st ?? ''} ${focus ? 'focus' : ''} ${cl.kind}`} />;
+                    className={`zone ${v ? `v-${v}` : ''} ${focus ? 'focus' : ''} ${cl.kind}`} />;
                 })}
+                {hatch.map((r, i) => <rect key={`o${i}`} className="overlap" x={r.x} y={r.y} width={r.w} height={r.h} />)}
               </g>
+              {roomDoorsOpen.map(d => (
+                <g key={`dt-${d.id}`} className="door-try" pointerEvents="none">
+                  <path d={`M${d.sweep.map(p => `${p.x} ${p.y}`).join('L')}Z`} />
+                  <line x1={d.leaf[0]!.x} y1={d.leaf[0]!.y} x2={d.leaf[1]!.x} y2={d.leaf[1]!.y} />
+                </g>
+              ))}
+              {!readOnly && room.doors.filter(d => d.swing === 'in').map(d => {
+                const a = actionsOf(room, shown, session.criteria, new Set([d.id])).find(x => x.swing);
+                if (!a?.swing) return null;
+                const h = a.swing.hinge, r = a.swing.r;
+                return <circle key={`dh-${d.id}`} className="door-hit" cx={h.x} cy={h.y} r={r * 0.75}
+                  onPointerDown={e => { e.stopPropagation(); poke(d.id); }} aria-label="방문 눌러 보기" />;
+              })}
               {[...shown.furniture]
                 .sort((a, b) => (a.id === drag?.id ? 1 : b.id === drag?.id ? -1 : footprint(a).y + footprint(a).h - footprint(b).y - footprint(b).h))
                 .map(f => {
@@ -420,7 +633,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
                       <rect className="shadow" x={r.x + 1.5} y={r.y + 3} width={r.w} height={r.h} rx={8} />
                       <g className="lift">
                         <g key={t ? `tok-${t.n}` : 'still'} className={`bump ${t ? `tok-${t.side}` : ''}`}>
-                          <FurnitureShape f={f} state={stateOf(f)} selected={selected === f.id} motion={motion === f.id} />
+                          <FurnitureShape f={f} state={stateOf(f)} selected={selected === f.id} {...(poseOf(f) ? { pose: poseOf(f)! } : {})} />
                         </g>
                       </g>
                       {t && <TokMark key={`m-${t.n}`} f={f} side={t.side} />}
@@ -442,6 +655,18 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
                   <text x={(n.from.x + n.to.x) / 2} y={(n.from.y + n.to.y) / 2 - 6} textAnchor="middle">좁은 곳 {n.width}cm</text>
                 </g>
               ))}
+              {preview && (() => {
+                const from = working.furniture.find(o => o.id === preview.id), to = preview.layout.furniture.find(o => o.id === preview.id);
+                if (!from || !to) return null;
+                const a = footprint(from), b = footprint(to);
+                const ax = a.x + a.w / 2, ay = a.y + a.h / 2, bx = b.x + b.w / 2, by = b.y + b.h / 2;
+                return <line className="move-arrow" x1={ax} y1={ay} x2={bx} y2={by} />;
+              })()}
+              {hit && (
+                <g key={`hit-${hit.n}`} className="poke-hit" transform={`translate(${hit.at.x} ${hit.at.y})`} pointerEvents="none">
+                  <circle className="ring" r={6} /><circle r={3.5} />
+                </g>
+              )}
               {dragged && drag?.moved && dragInvalid && (
                 <text x={footprint(dragged).x + footprint(dragged).w / 2} y={footprint(dragged).y - 8} textAnchor="middle" className="drag-tip">여기엔 놓을 수 없어요</text>
               )}
@@ -451,16 +676,16 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
           <button className="phone feedback" onClick={() => openDrawer('analysis')}>
             <Mascot mood={mood} />
             <span>
-              <b className={conflicts.length ? 'alert-text' : ''}>{evaluation.issues[0]?.message ?? (shown.furniture.length ? '불편한 곳이 없어요!' : '아래에서 가구를 골라 보세요.')}</b>
-              <small>{room.width} × {room.depth} cm · 통로 {evaluation.passageWidth === null ? '막힘' : evaluation.passageWidth >= 100 ? '넉넉해요' : evaluation.passageWidth+'cm'}</small>
+              <b className={heavy ? 'alert-text' : ''}>{issues[0]?.message ?? (shown.furniture.length ? '불편한 곳이 없어요!' : '아래에서 가구를 골라 보세요.')}</b>
+              <small>{room.width} × {room.depth} cm · 통로 {passageText(evaluation)}</small>
             </span>
             <ChevronRight size={18}/>
           </button>
           <div className="statusbar wide-only">
-            <span className={`chip ${conflicts.length ? 'bad' : warnings.length ? 'warn' : 'good'}`}>
-              <span className="dot" />{conflicts.length ? `불편 ${conflicts.length}곳` : warnings.length ? `확인할 곳 ${warnings.length}곳` : '불편한 곳이 없어요'}
+            <span className={`chip ${chipTone}`}>
+              <span className="dot" />{chipText}
             </span>
-            <span className="muted">통로 {evaluation.passageWidth === null ? '막힘' : evaluation.passageWidth >= 100 ? '넉넉해요' : `${evaluation.passageWidth}cm`}</span>
+            <span className="muted">통로 {passageText(evaluation)}</span>
             <label className="check"><input type="checkbox" checked={showFloor} onChange={e => setShowFloor(e.target.checked)} />빈 바닥 보기</label>
             <span className="muted keys">끌어서 옮기기 · R 돌리기 · 화살표 1cm(Shift 10cm) · 누르면 의자·문 동작</span>
           </div>
@@ -511,6 +736,17 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
                 <button className="btn" type="button" onClick={() => { commit({ type: 'setLock', id: sel.id, locked: !sel.locked }); track('lock', { on: !sel.locked }); }}>{sel.locked ? <LockKeyholeOpen size={16}/> : <LockKeyhole size={16}/>}{sel.locked ? '잠금 풀기' : '잠그기'}</button>
                 <button className="btn" type="button" onClick={() => { if (commit({ type: 'remove', id: sel.id }, sel.id).ok) { setSelected(null); track('remove'); } }} disabled={sel.locked}><Trash2 size={16}/>빼기</button>
               </div>
+              <div className="nudge" role="group" aria-label="방향 버튼으로 옮기기">
+                <div className="seg small" role="group" aria-label="한 번에 옮길 거리">
+                  {[1, 10].map(n => <button key={n} type="button" aria-pressed={step === n} onClick={() => setStep(n)}>{n}cm</button>)}
+                </div>
+                <div className="pad">
+                  <button className="btn icon up" type="button" aria-label={`위로 ${step}cm`} disabled={sel.locked} onClick={() => nudge(sel, 0, -step)}><ChevronUp size={18}/></button>
+                  <button className="btn icon left" type="button" aria-label={`왼쪽으로 ${step}cm`} disabled={sel.locked} onClick={() => nudge(sel, -step, 0)}><ChevronLeft size={18}/></button>
+                  <button className="btn icon right" type="button" aria-label={`오른쪽으로 ${step}cm`} disabled={sel.locked} onClick={() => nudge(sel, step, 0)}><ChevronRight size={18}/></button>
+                  <button className="btn icon down" type="button" aria-label={`아래로 ${step}cm`} disabled={sel.locked} onClick={() => nudge(sel, 0, step)}><ChevronDown size={18}/></button>
+                </div>
+              </div>
               <div className="row">
                 <NumberField label="폭" value={sel.width} min={30} max={400} onChange={v => commit({ type: 'resize', id: sel.id, width: v, depth: sel.depth }, sel.id)} />
                 <NumberField label={sel.kind === 'bed' ? '길이' : '깊이'} value={sel.depth} min={30} max={400} onChange={v => commit({ type: 'resize', id: sel.id, width: sel.width, depth: v }, sel.id)} />
@@ -522,14 +758,14 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
                 </div>
               )}
               {mode === 'edit' && !sel.owned && !sel.locked ? (
-                <SizeGuide room={room} layout={working} f={sel}
-                  onApply={t => {
-                    const layout = { furniture: working.furniture.map(o => (o.id === sel.id ? { ...t.furniture } : o)) };
-                    if (commit({ type: 'arrange', layout }, sel.id).ok) { say(`${t.choice.label} 규격으로 바꿔 놓았어요`); track('size_pick', { kind: sel.kind, label: t.choice.label }); }
-                  }}
-                  onMeasure={() => {
-                    const tight = evaluation.issues.find(i => i.type === 'tight' && i.ids.includes(sel.id));
-                    if (tight) setMeasure(tight.key); else say('지금은 빠듯한 곳이 없어요. 규격 안내의 막힌 이유를 확인해 주세요');
+                <SizeGuide room={room} layout={working} f={sel} criteria={session.criteria}
+                  onApply={t => { if (applySize(t, sel)) say(`${t.choice.label} 크기로 바꿔 놓았어요`); }}
+                  onCandidates={list => { if (commit({ type: 'setCandidates', id: sel.id, candidates: list }, sel.id).ok) track('candidates', { n: list.length }); }}
+                  onWhere={t => showWhere(t, sel)}
+                  onMeasure={t => {
+                    if (t?.issueKey) { if (applySize(t, sel)) setMeasure(t.issueKey); return; }
+                    const unsure = evaluation.issues.find(i => i.verdict === 'uncertain' && i.ids.includes(sel.id));
+                    if (unsure) setMeasure(unsure.key); else say('지금은 재 볼 곳이 없어요. 규격 안내의 막힌 이유를 확인해 주세요');
                   }} />
               ) : (
                 <div className="chips">
@@ -542,26 +778,31 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
             </div>
           )}
 
+          {moves && !readOnly && (
+            <MovesPanel title={moves.title} res={moves.res} picked={preview}
+              onPick={m => { setPreview(m); if (m) track('moves_preview', { distance: m.distance }); }}
+              onApply={m => {
+                setPreview(null);
+                if (commit({ type: 'arrange', layout: m.layout }, m.id).ok) {
+                  say(`${m.label} 옮겼어요. 되돌리기로 취소할 수 있어요`); play('ok'); setCheer(true); setMoves(null);
+                  track('moves_apply', { distance: m.distance });
+                }
+              }}
+              onApplySwap={sw => {
+                if (commit({ type: 'arrange', layout: sw.layout }, sw.id).ok) { say('슬라이딩 문으로 바꿔 놓았어요. 되돌리기로 취소할 수 있어요'); setMoves(null); track('moves_swap'); }
+              }}
+              onClose={closeMoves} />
+          )}
+
           <div className="group analysis">
             <label className="check phone"><input type="checkbox" checked={showFloor} onChange={e => setShowFloor(e.target.checked)} />빈 바닥 보기</label>
-            <span className="label">{readOnly ? `${emptyOriginal ? '빈방' : '원래 방'}의 불편` : '불편한 곳'}</span>
+            <span className="label">{readOnly ? `${emptyOriginal ? '빈방' : '원래 방'}의 불편` : preview ? '옮기면 이렇게 돼요' : '불편한 곳'}</span>
             {evaluation.issues.length === 0 && <p className="help">지금은 불편한 곳이 없어요.</p>}
-            <ul className="issues">
-              {evaluation.issues.map(i => (
-                <li key={i.key} className={i.severity}>
-                  <button type="button" onClick={() => setSelected(i.ids.find(id => shown.furniture.some(f => f.id === id)) ?? null)}>
-                    <span className="ico" aria-hidden>{i.severity === 'conflict' ? '✕' : '!'}</span>
-                    <span>
-                      {prefix}{i.message}
-                      {i.measure && <small>다시 재 볼 치수: {i.measure.join(' · ')}</small>}
-                    </span>
-                  </button>
-                  {i.type === 'tight' && !readOnly && (
-                    <button className="link measure-link" type="button" onClick={() => { setMeasure(i.key); track('measure_open'); }}>재는 위치 보기</button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <IssueList issues={issues} checks={evaluation.checks} prefix={prefix} readOnly={readOnly || !!preview}
+              onSelect={i => setSelected(i.ids.find(id => shown.furniture.some(f => f.id === id)) ?? null)}
+              onMeasure={i => { setMeasure(i.key); track('measure_open'); }}
+              {...(mode === 'edit' ? { onSolve: solve } : {})} />
+            <p className="help wide-only">책상을 누르면 의자를, 옷장·방문을 누르면 문을 열어 봐요. 다시 누르면 넣거나 닫아요.</p>
           </div>
 
           {mode === 'edit' && comparison && !readOnly && (
@@ -583,6 +824,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
               {comparison.introduced.length > 0 && (
                 <ul className="mini bad">{comparison.introduced.map(i => <li key={i.key}>✕ {i.message}</li>)}</ul>
               )}
+              <MetricsTable cmp={comparison} beforeLabel={compareTo === 'original' ? (emptyOriginal ? '빈방' : '원래 방') : `‘${compareTo}’`} />
             </div>
           )}
 
@@ -665,16 +907,41 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
           onApply={layout => { setAlt(false); applyLayout(layout, '고른 안으로 바꿨어요. 되돌리기로 취소할 수 있어요'); }} />
       )}
       {measure && (
-        <MeasureGuide room={room} layout={working} issueKey={measure} onClose={() => setMeasure(null)}
-          onResize={(f, w, d) => {
-            if (f.locked) { say('잠근 가구예요. 잠금을 풀면 잰 크기로 바꿀 수 있어요'); return; }
-            const g = resizeForMeasure(room, working, f.id, w, d);
-            if (!g) { say('그 크기로는 지금 자리에 들어가지 않아요. 가구를 조금 옮긴 뒤 다시 넣어 보세요'); play('nope'); return; }
-            const layout = { furniture: working.furniture.map(o => (o.id === g.id ? g : o)) };
-            if (commit({ type: 'arrange', layout }, f.id).ok) track('measure_input');
-          }} />
+        <MeasureGuide room={room} layout={working} criteria={session.criteria} issueKey={measure} onClose={() => setMeasure(null)}
+          onMeasure={recordMeasure} onGap={recordGap} />
       )}
       {toast && <div className="toast" key={toast.n} role="status">{toast.text}</div>}
     </div>
+  );
+}
+
+/** 넓이 지표 표(기획서 9-2). 첫 화면에는 요약 한 줄만, 수치와 근사 조건은 펼쳐 본다. */
+function MetricsTable({ cmp, beforeLabel }: { cmp: ReturnType<LayoutSession['compare']>; beforeLabel: string }) {
+  const { before: b, after: a } = cmp.metrics;
+  const rect = (r: Rect | null, none: string) => (r ? `${Math.round(r.w)}×${Math.round(r.h)}cm` : none);
+  const area = (v: number | null) => (v === null ? '방문 없음' : m2(v));
+  const pass = (w: number | null, checked: boolean) => (!checked ? '방문 없음' : w === null ? '막힘' : `${w}cm`);
+  const rows: [string, string, string][] = [
+    ['전체 빈 바닥', m2(b.freeArea), m2(a.freeArea)],
+    ['가장 큰 이어진 빈 곳', m2(b.largestRegion), m2(a.largestRegion)],
+    ['방 가운데 빈 곳', rect(b.centerRect, '가구 있음'), rect(a.centerRect, '가구 있음')],
+    ['가장 넓게 펼 곳', rect(b.largestRect, '없음'), rect(a.largestRect, '없음')],
+    ['들어가 설 수 있는 곳', area(b.accessibleArea), area(a.accessibleArea)],
+    ['가장 좁은 길', pass(cmp.before.passageWidth, cmp.before.passageChecked), pass(cmp.after.passageWidth, cmp.after.passageChecked)],
+  ];
+  return (
+    <details className="metrics">
+      <summary>넓이 자세히 보기</summary>
+      <table>
+        <thead><tr><td /><th scope="col">{beforeLabel}</th><th scope="col">지금</th></tr></thead>
+        <tbody>
+          {rows.map(([k, x, y]) => <tr key={k} className={x === y ? 'same' : ''}><th scope="row">{k}</th><td>{x}</td><td>{y}</td></tr>)}
+        </tbody>
+      </table>
+      <p className="help">
+        전체 빈 바닥은 가구 본체·붙박이만 빼서 정확히 쟀어요. 나머지는 {a.cell}cm 격자로 어림했고, 사람은 반지름 {a.radius}cm 원으로,
+        의자는 넣고 방문은 열 수 있는 만큼 연 상태로 봤어요. ‘가장 넓게 펼 곳’은 구석일 수도 있어요.
+      </p>
+    </details>
   );
 }

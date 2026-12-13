@@ -44,8 +44,14 @@ export interface RoomDoc {
 export interface RoomPreview {
   room: Room;
   furniture: Furniture[];
+  /** 충돌·필수 동작 불가. */
   conflicts: number;
+  /** 조건부·여유 부족·확인 필요(예전 노랑 전체). */
   warnings: number;
+  /** 그중 확인 필요(파랑). 예전 저장에는 없다. */
+  unsure?: number;
+  /** 스캔에서 만든 방이면 그 scanId(같은 스캔을 다시 가져와도 방을 또 만들지 않는다, 10-3). */
+  scanId?: string;
   phase: Phase;
 }
 
@@ -87,6 +93,8 @@ export function previewOf(doc: RoomDoc): RoomPreview {
     furniture,
     conflicts: ev?.issues.filter(i => i.severity === 'conflict').length ?? 0,
     warnings: ev?.issues.filter(i => i.severity === 'warning').length ?? 0,
+    unsure: ev?.issues.filter(i => i.verdict === 'uncertain').length ?? 0,
+    ...(doc.scan?.scanId ? { scanId: doc.scan.scanId } : {}),
     phase: doc.phase,
   };
 }

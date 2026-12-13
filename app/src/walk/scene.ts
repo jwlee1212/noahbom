@@ -187,7 +187,7 @@ export function furnitureModel(f: Furniture, finish: Finish): THREE.Group {
   const r = footprint(f);
   g.position.set(m(r.x + r.w / 2), 0, m(r.y + r.h / 2));
   g.rotation.y = -f.rotation * Math.PI / 180;
-  g.userData = { label: `${furnitureName(f)} ${f.width}×${f.depth}cm` };
+  g.userData = { label: `${furnitureName(f)} ${f.width}×${f.depth}cm`, id: f.id };
   g.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
 }
@@ -344,7 +344,8 @@ export function buildScene(room: Room): WalkScene {
     let delta = open - closed;
     while (delta > Math.PI) delta -= 2 * Math.PI;
     while (delta < -Math.PI) delta += 2 * Math.PI;
-    delta *= 0.92;
+    // 끝까지 열면 벽에 붙도록 거의 90°. 실제 열리는 각도는 target(0~1, 판정과 같은 doorOpening)으로 정한다.
+    delta *= 0.985;
     pivot.rotation.y = closed;
     const c = wallPoint(room, d.wall, (s0 + s1) / 2, 0);
     return { door: d, pivot, closed, delta, t: 0, target: 0, center: c };

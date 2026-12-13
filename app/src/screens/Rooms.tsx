@@ -21,7 +21,9 @@ function StatusChip({ r }: { r: RoomMeta }) {
   if (!p) return null;
   if (p.phase !== 'edit') return <span className="chip"><span className="dot neutral" />{PHASE_TEXT[p.phase]}</span>;
   if (p.conflicts) return <span className="chip bad"><span className="dot" />불편 {p.conflicts}곳</span>;
-  if (p.warnings) return <span className="chip warn"><span className="dot" />확인할 곳 {p.warnings}곳</span>;
+  const firm = p.warnings - (p.unsure ?? 0);
+  if (firm > 0) return <span className="chip warn"><span className="dot" />주의 {firm}곳{p.unsure ? ` · 확인 ${p.unsure}곳` : ''}</span>;
+  if (p.unsure) return <span className="chip info"><span className="dot" />확인 필요 {p.unsure}곳</span>;
   return <span className="chip"><span className="dot" />불편한 곳이 없어요</span>;
 }
 

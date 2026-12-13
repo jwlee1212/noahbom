@@ -89,17 +89,29 @@ describe('판정', () => {
     // 앞면이 위를 보는데 위쪽 벽까지 30cm뿐
     const w: Furniture = { id: 'w', kind: 'wardrobe', width: 80, depth: 60, x: 50, y: 30, rotation: 180 };
     const ev = evaluate(r, { furniture: [w] });
-    expect(ev.issues.find(i => i.key === 'clearance:wardrobeDoor:w:wall')?.message).toBe('옷장 문이 벽에 걸려 끝까지 안 열려요');
+    const hit = ev.issues.find(i => i.key === 'action:wardrobeDoor:w:wall');
+    expect(hit?.message).toBe('옷장 문이 벽에 걸려 끝까지 안 열려요');
+    expect(hit?.verdict).toBe('blocked');
   });
 
-  it('빠듯하면 노란 경고와 다시 잴 치수를 준다', () => {
+  it('오차 범위에 걸리면 확인 필요로 보류하고, 가장 도움이 되는 실측 하나를 고른다', () => {
     const r = emptyRoom(300, 300);
-    const a: Furniture = { id: 'a', kind: 'bed', width: 100, depth: 200, x: 0, y: 0, rotation: 0 };
-    const b: Furniture = { id: 'b', kind: 'bed', name: '소파베드', width: 100, depth: 200, x: 103, y: 0, rotation: 0 };
-    const tight = evaluate(r, { furniture: [a, b] }).issues.find(i => i.type === 'tight');
-    expect(tight?.severity).toBe('warning');
-    expect(tight?.message).toBe('침대와 소파베드 사이 여유가 3cm예요. 실측을 다시 확인해 보세요');
-    expect(tight?.measure?.length).toBeGreaterThan(0);
+    // 여닫이 옷장(문짝 50cm 두 개) 앞에서 침대까지 53cm: 문짝 끝까지 3cm
+    const w: Furniture = { id: 'w', kind: 'wardrobe', width: 100, depth: 60, x: 100, y: 0, rotation: 0 };
+    const bed: Furniture = { id: 'b', kind: 'bed', width: 100, depth: 200, x: 0, y: 113, rotation: 90 };
+    const unsure = evaluate(r, { furniture: [w, bed] }).issues.find(i => i.key === 'action:wardrobeDoor:w:b');
+    expect(unsure?.verdict).toBe('uncertain');
+    expect(unsure?.severity).toBe('warning');
+    expect(unsure?.message).toBe('옷장 문이 침대에 닿을지 애매해요. 한 곳만 재 주세요');
+    expect(unsure?.gap).toBe(3);
+    expect(unsure!.gapRange![0]).toBeLessThan(0);
+    expect(unsure!.gapRange![1]).toBeGreaterThan(3);
+    expect(unsure?.measure?.length).toBeGreaterThan(0);
+    expect(unsure?.ask).toBeDefined();
+    // 둘 다 줄자로 잰 값이고 6cm 남으면 범위 전체가 0 위라 통과한다
+    const measured = { width: 'measured', depth: 'measured', pos: 'measured' } as const;
+    const sure = evaluate(r, { furniture: [{ ...w, src: measured }, { ...bed, y: 116, src: measured }] });
+    expect(sure.issues.find(i => i.key === 'action:wardrobeDoor:w:b')).toBeUndefined();
   });
 
   it('높은 가구가 창을 가리면 경고, 못 쓰는 벽에 등을 대면 충돌', () => {
@@ -114,7 +126,9 @@ describe('판정', () => {
   it('방문이 안으로 열리면 문 회전 영역에 놓인 가구와 부딪힌다', () => {
     const r = { width: 300, depth: 300, doors: [{ id: 'door', wall: 'bottom' as const, offset: 0, length: 80, hinge: 'start' as const, swing: 'in' as const }] };
     const bed: Furniture = { id: 'bed', kind: 'bed', width: 100, depth: 200, x: 40, y: 100, rotation: 0 };
-    expect(evaluate(r, { furniture: [bed] }).issues.find(i => i.key === 'clearance:roomDoor:door:bed')?.message).toBe('방문이 침대에 걸려요');
+    const hit = evaluate(r, { furniture: [bed] }).issues.find(i => i.key === 'action:roomDoor:door:bed');
+    expect(hit?.message).toBe('방문이 침대에 걸려 끝까지 안 열려요');
+    expect(hit?.verdict).toBe('blocked');
   });
 });
 
@@ -125,7 +139,12 @@ describe('통로', () => {
     const blocker: Furniture = { id: 'b', kind: 'bed', width: 100, depth: 200, x: 0, y: 200, rotation: 90 };
     const res = analyzePassage(r, { furniture: [desk, blocker] }, c);
     expect(res.width).toBeNull();
-    expect(evaluate(r, { furniture: [desk, blocker] }).issues.some(i => i.key === 'passage:d')).toBe(true);
+    expect(res.perFurniture.find(p => p.id === 'd')?.status).toBe('blocked');
+    // 문 앞이 막히면 가구마다 따로 말하지 않고 방문 하나로 알린다
+    const door = evaluate(r, { furniture: [desk, blocker] }).issues.find(i => i.key === 'passage:door:door');
+    expect(door?.verdict).toBe('blocked');
+    expect(door?.message).toBe('방문 앞을 침대가 막아 들어올 수 없어요');
+    expect(door?.ids).toContain('d');
   });
 
   it('두 가구 사이 50cm 틈은 좁다고, 70cm 틈은 괜찮다고 본다', () => {

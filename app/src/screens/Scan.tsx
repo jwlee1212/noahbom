@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
-import { LayoutSession, readScan, scanPlan, type RoomScan } from '@noahbom/engine';
+import { useEffect, useRef, useState } from 'react';
+import { LayoutSession, readScan, scanPlan, withJosa, type RoomScan } from '@noahbom/engine';
 import { PlanSvg } from '../components/PlanSvg';
 import fixture from '../fixtures/scan.json';
 import { useAuth } from '../lib/auth';
 import { errorText } from '../lib/api';
 import { usePrefs } from '../lib/prefs';
+import { findScanRoom, type RoomMeta } from '../lib/rooms';
 import { Link, navigate } from '../lib/router';
 import { useStore } from '../lib/useStore';
 
@@ -17,10 +18,20 @@ export function Scan() {
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState('');
+  /** 같은 스캔으로 이미 만든 방. 있으면 새로 만들지 않고 그 방을 연다. */
+  const [existing, setExisting] = useState<RoomMeta | null>(null);
   const plan = scan && scanPlan(scan);
   const desk = plan?.layout.furniture[0];
   const sample = scan?.scanId === fixture.scanId;
   const back = auth.user || auth.browsing ? '/rooms/new' : '/welcome';
+
+  useEffect(() => {
+    setExisting(null);
+    if (!scan) return;
+    let live = true;
+    findScanRoom(store, scan.scanId).then(r => { if (live) setExisting(r); }, () => undefined);
+    return () => { live = false; };
+  }, [scan, store]);
 
   async function load(file: File) {
     setError('');
@@ -40,6 +51,9 @@ export function Scan() {
     setBusy(true);
     setError('');
     try {
+      // 저장 직전에 한 번 더: 다른 탭에서 같은 스캔을 막 가져왔을 수 있다.
+      const dup = await findScanRoom(store, scan.scanId);
+      if (dup) { navigate('/rooms/' + dup.id, { replace: true }); return; }
       const { room, layout } = plan;
       const saved = await store.create(sample ? '스캔 예시 방' : '스캔한 내 방', {
         v: 2, phase: 'room', startFrom: 'current', room, scan,
@@ -72,9 +86,12 @@ export function Scan() {
             </dl>
             <p>첫 번째 벽이 위쪽이에요. 다음 화면에서 방 크기를 고치고 방문을 놓은 뒤 {desk ? '책상 위치와 방향을 확인' : '가구를 추가'}해 주세요.</p>
             <p className="muted">1cm 단위로 표시해요. 스캔 오차가 있을 수 있어 구매 전에는 직접 재 주세요.</p>
-            {auth.user ? <label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> 방 치수와 가구 정보를 내 계정에 업로드해 저장할게요.</label>
-              : <small>이 브라우저에만 저장해요.</small>}
-            <button className="btn big primary" disabled={busy || (!!auth.user && !consent)} onClick={save}>저장하고 방문 놓기</button>
+            {!existing && (auth.user ? <label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> 방 치수와 가구 정보를 내 계정에 업로드해 저장할게요.</label>
+              : <small>이 브라우저에만 저장해요.</small>)}
+            {existing ? <>
+              <p className="notice" role="status">이 스캔으로 만든 {withJosa(`‘${existing.name}’`, '이/가')} 이미 있어요. 같은 스캔으로 방을 또 만들지 않아요.</p>
+              <button className="btn big primary" onClick={() => navigate('/rooms/' + existing.id)}>‘{existing.name}’ 열기</button>
+            </> : <button className="btn big primary" disabled={busy || (!!auth.user && !consent)} onClick={save}>저장하고 방문 놓기</button>}
             <button className="link" disabled={busy} onClick={() => { setError(''); setConsent(false); setScan(null); }}>다른 파일 선택</button>
           </> : <>
             <h1>스캔한 방을<br />모형으로 옮겨 볼까요?</h1>
