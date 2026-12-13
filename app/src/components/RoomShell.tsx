@@ -16,6 +16,9 @@ export function RoomDefs() {
         <rect width="6" height="6" fill="var(--blocked-bg)" />
         <path d="M0 0V6" stroke="var(--bad)" strokeWidth="2" />
       </pattern>
+      <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+        <path d="M0 0L10 5L0 10z" fill="var(--navy)" />
+      </marker>
     </defs>
   );
 }

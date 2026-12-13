@@ -1,9 +1,10 @@
 import { DEFAULT_CRITERIA, type Criteria } from './criteria.js';
 import { evaluate, fixtureRect } from './evaluate.js';
-import { backContact, doorClearance, doorFrontRect, footprint, furnitureClearances, spanOverlapLength } from './furniture.js';
+import { doorClearance, furnitureClearances } from './actions.js';
+import { backContact, doorFrontRect, footprint, spanOverlapLength } from './furniture.js';
 import { EPS, polygonBounds, polygonOutsideRect, polygonsOverlap, rectToPolygon, rectsOverlap } from './geometry.js';
 import { withJosa } from './korean.js';
-import type { Furniture, FurnitureKind, Layout, Polygon, Rect, Room, Rotation, Wall } from './types.js';
+import type { Furniture, FurnitureKind, FurnitureSources, Issue, Layout, Polygon, Rect, Room, Rotation, Wall } from './types.js';
 
 /**
  * 추천(기획서 6-4, 6-5). 빈방에서 시작할 때와 '다른 배치도 보기'에서만 쓴다.
@@ -23,6 +24,8 @@ export interface SizeChoice {
   width: number;
   depth: number;
   doorType?: 'hinged' | 'sliding';
+  /** 여닫이 문짝 수(제품 후보). 없으면 폭으로 정한다. */
+  leaves?: number;
   /** 화면에 쓸 규격 이름(예: 퀸, 120cm, 여닫이 100). */
   label?: string;
 }
@@ -35,6 +38,8 @@ export interface RecommendItem {
   owned?: boolean;
   /** 고를 수 있는 크기. 가진 가구는 하나. */
   sizes: SizeChoice[];
+  /** 크기 값의 출처(가진 가구를 잰 값 등). 자리는 추천이 정하므로 계획(planned)이다. */
+  src?: FurnitureSources;
 }
 
 export interface RecommendInput {
@@ -224,6 +229,7 @@ function place(room: Room, item: RecommendItem, size: SizeChoice, wall: Wall, s:
   if (item.name) f.name = item.name;
   if (item.kind === 'wardrobe') f.doorType = size.doorType ?? 'hinged';
   if (item.owned) f.owned = true;
+  f.src = { ...(item.src ?? {}), pos: 'planned' };
   return f;
 }
 
@@ -507,17 +513,19 @@ export function recommend(input: RecommendInput): RecommendResult {
   }
 
   // ── 전체 판정 ──
-  const baseline = new Set(evaluate(room, { furniture: fixed }, c).issues.filter(i => i.severity === 'conflict').map(i => i.key));
+  // 본체 충돌·필수 동작 불가·조건부 사용·좁은 통로가 새로 생기는 안은 버린다.
+  const hard = (i: Issue) => i.severity === 'conflict' || i.verdict === 'conditional' || (i.type === 'passage' && i.verdict !== 'uncertain');
+  const baseline = new Set(evaluate(room, { furniture: fixed }, c, { quick: true }).issues.filter(hard).map(i => i.key));
   const score = (cands: Cand[]): RecommendOption | null => {
     const layout: Layout = { furniture: [...fixed.map(f => ({ ...f })), ...cands.map(x => ({ ...x.f }))] };
-    const ev = evaluate(room, layout, c);
-    if (ev.issues.some(i => i.severity === 'conflict' && !baseline.has(i.key))) return null;
+    const ev = evaluate(room, layout, c, { quick: true });
+    if (ev.issues.some(i => hard(i) && !baseline.has(i.key))) return null;
     const passage = ev.passageWidth;
     let total = w.passage * (passage === null ? 0 : clamp01((passage - c.passageWidth) / 60));
     total += w.floor * (ev.freeFloor.w * ev.freeFloor.h) / roomArea;
     const metrics: OptionMetrics = {
       passage, freeFloor: ev.freeFloor, sizes: {}, walls: {}, windowBlocked: 0,
-      warnings: ev.issues.filter(i => i.severity === 'warning' && i.type === 'tight').length,
+      warnings: ev.issues.filter(i => i.verdict === 'uncertain' || (i.verdict === 'tight' && i.type === 'clearance')).length,
       deskByWindow: false, bedDoorDistance: null,
     };
     for (const x of cands) {

@@ -2,6 +2,7 @@ import { forwardRef, useMemo } from 'react';
 import { evaluate, footprint, type Layout, type Room } from '@noahbom/engine';
 import { roomViewBox } from '../geom';
 import { FurnitureShape, type ShapeState } from './FurnitureShape';
+import { worstById } from '../verdict';
 import { RoomDefs, RoomFloor, RoomOpenings } from './RoomShell';
 
 interface Props {
@@ -18,9 +19,8 @@ interface Props {
 /** 읽기 전용 평면도(목록 미리보기, 추천 안, 공유 화면, 이미지 저장). */
 export const PlanSvg = forwardRef<SVGSVGElement, Props>(function PlanSvg({ room, layout, ghosts, showIssues, className, label }, ref) {
   const ev = useMemo(() => (showIssues && layout.furniture.length ? evaluate(room, layout) : null), [room, layout, showIssues]);
-  const bad = new Set(ev?.issues.filter(i => i.severity === 'conflict').flatMap(i => i.ids));
-  const warn = new Set(ev?.issues.filter(i => i.severity === 'warning').flatMap(i => i.ids));
-  const state = (id: string): ShapeState => (bad.has(id) ? 'bad' : warn.has(id) ? 'warn' : 'normal');
+  const worst = useMemo(() => worstById(ev?.issues ?? []), [ev]);
+  const state = (id: string): ShapeState => worst.get(id) ?? 'normal';
   const moved = ghosts?.furniture.filter(g => {
     const w = layout.furniture.find(f => f.id === g.id);
     return !w || w.x !== g.x || w.y !== g.y || w.rotation !== g.rotation || w.width !== g.width || w.depth !== g.depth;
@@ -39,7 +39,7 @@ export const PlanSvg = forwardRef<SVGSVGElement, Props>(function PlanSvg({ room,
         .map(f => (
           <g key={f.id} className="furn static">
             <rect className="shadow" x={footprint(f).x + 1.5} y={footprint(f).y + 3} width={footprint(f).w} height={footprint(f).h} rx={8} />
-            <FurnitureShape f={f} state={state(f.id)} selected={false} motion={false} />
+            <FurnitureShape f={f} state={state(f.id)} selected={false} />
           </g>
         ))}
     </svg>

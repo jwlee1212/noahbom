@@ -25,7 +25,8 @@ function buildSession(d: RoomDoc): LayoutSession | null {
   if (d.phase === 'edit' && d.session) return LayoutSession.fromSnapshot({ ...d.session, room: d.room });
   if (d.phase === 'furniture') {
     const s = d.setup ?? { room: d.room, original: { furniture: [] }, working: { furniture: [] }, saves: [] };
-    return LayoutSession.fromSnapshot({ ...s, room: d.room });
+    // 지금 방의 가구를 놓는 단계: 실제 자리를 눈대중으로 옮겨 놓는 것이라 위치 출처는 ‘눈대중’(기획서 7-1).
+    return LayoutSession.fromSnapshot({ ...s, room: d.room }, undefined, 'eyeball');
   }
   return null;
 }

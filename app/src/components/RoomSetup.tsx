@@ -111,7 +111,7 @@ export function RoomSetup({ initial, furniture = [], scanned, onNext, onHome, st
               <RoomFloor room={room} />
               <g opacity={hover ? 0.6 : 1}><RoomOpenings room={preview ?? room} /></g>
               <g pointerEvents="none" opacity={0.75}>
-                {furniture.map(f => <FurnitureShape key={f.id} f={f} state="normal" selected={false} motion={false} />)}
+                {furniture.map(f => <FurnitureShape key={f.id} f={f} state="normal" selected={false} />)}
               </g>
               <text x={room.width / 2} y={room.depth / 2} textAnchor="middle" className="dim">{room.width} × {room.depth} cm</text>
             </svg>

@@ -76,14 +76,23 @@ export const remoteRooms: RoomStore = {
 };
 
 // ── 이 기기(로그인 없이 둘러보기) ─────────────────────────────────
+//
+// 기획서 10-1·10-3: 방 문서는 IndexedDB에 저장하고, 한 번의 저장은 한 트랜잭션이다.
+// 트랜잭션이 끝나야(complete) 저장된 것으로 본다. 실패하면 promise가 거부되어 화면은 ‘저장됨’을 띄우지 않는다.
+// IndexedDB를 쓸 수 없는 브라우저(일부 사생활 보호 모드)에서는 예전처럼 localStorage에 둔다.
+// 예전 localStorage 자료는 처음 열 때 한 번 옮기고, 옮긴 트랜잭션이 끝난 뒤에만 지운다.
 
 const KEY = 'noahbom.rooms.v2';
 const V1_KEY = 'noahbom.project.v1';
+/** 방 개수 거울(동기 count용). 실제 자료는 IndexedDB에 있다. */
+const COUNT_KEY = 'noahbom.rooms.count';
+const IDB_NAME = 'noahbom';
+const IDB_VERSION = 1;
 export const LOCAL_LIMIT = 20;
 
 interface LocalDb { next: number; rooms: RoomFull[] }
 
-function load(): LocalDb {
+function loadLs(): LocalDb {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
@@ -103,13 +112,13 @@ function load(): LocalDb {
         db.rooms.push({ id: `local-${db.next++}`, name: '내 방', data, preview: previewOf(data), version: 0, createdAt: now, updatedAt: now });
       }
       localStorage.removeItem(V1_KEY);
-      persist(db);
+      persistLs(db);
     }
   } catch { /* 옮기지 못하면 그대로 둔다 */ }
   return db;
 }
 
-function persist(db: LocalDb): void {
+function persistLs(db: LocalDb): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(db));
   } catch {
@@ -122,28 +131,126 @@ function strip({ data: _data, ...m }: RoomFull): RoomMeta {
 }
 
 const notFound = () => new ApiError(404, 'NOT_FOUND', '방을 찾을 수 없어요');
+const limitError = () => new ApiError(409, 'ROOM_LIMIT', `이 기기에는 방을 ${LOCAL_LIMIT}개까지 만들 수 있어요`);
+const writeError = (e: unknown) => {
+  const name = (e as DOMException | null)?.name;
+  return name === 'QuotaExceededError'
+    ? new ApiError(507, 'STORAGE_FULL', '이 기기 저장 공간이 모자라요. 쓰지 않는 방을 지워 주세요')
+    : new ApiError(500, 'STORAGE_FAILED', '이 기기에 저장하지 못했어요. 다시 시도해 주세요');
+};
 
-export const localRooms: RoomStore & { count(): number; clear(): void } = {
-  kind: 'local',
-  count() { return load().rooms.length; },
-  clear() { localStorage.removeItem(KEY); },
-  async list() { return load().rooms.map(strip).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); },
-  async get(id) {
-    const r = load().rooms.find(x => x.id === id);
+function setCountMirror(n: number): void {
+  try { localStorage.setItem(COUNT_KEY, String(n)); } catch { /* 거울은 없어도 된다 */ }
+}
+
+// IndexedDB ─────────────────────────────────────────────────────────
+
+type Stores = { rooms: IDBObjectStore; meta: IDBObjectStore };
+
+function req<T>(r: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+let dbPromise: Promise<IDBDatabase | null> | null = null;
+
+/** 처음 한 번 열고, 예전 localStorage 방을 옮긴다. 쓸 수 없으면 null(localStorage로 대신). */
+function idb(): Promise<IDBDatabase | null> {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise<IDBDatabase | null>(resolve => {
+    let open: IDBOpenDBRequest;
+    try {
+      if (typeof indexedDB === 'undefined') { resolve(null); return; }
+      open = indexedDB.open(IDB_NAME, IDB_VERSION);
+    } catch { resolve(null); return; }
+    open.onupgradeneeded = () => {
+      const db = open.result;
+      if (!db.objectStoreNames.contains('rooms')) db.createObjectStore('rooms', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+    };
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => resolve(null);
+    open.onblocked = () => resolve(null);
+  }).then(async db => {
+    if (!db) return null;
+    try { await migrateFromLs(db); } catch { /* 옮기지 못하면 다음에 다시 */ }
+    return db;
+  });
+  return dbPromise;
+}
+
+/** 한 트랜잭션. fn이 끝나고 트랜잭션이 complete되어야 결과를 돌려준다. */
+async function tx<T>(mode: IDBTransactionMode, fn: (s: Stores) => Promise<T>): Promise<T> {
+  const db = await idb();
+  if (!db) throw new Error('no idb');
+  const t = db.transaction(['rooms', 'meta'], mode);
+  const done = new Promise<void>((resolve, reject) => {
+    t.oncomplete = () => resolve();
+    t.onabort = () => reject(t.error ?? new Error('abort'));
+    t.onerror = () => reject(t.error ?? new Error('error'));
+  });
+  let out: T;
+  try {
+    out = await fn({ rooms: t.objectStore('rooms'), meta: t.objectStore('meta') });
+  } catch (e) {
+    try { t.abort(); } catch { /* 이미 끝남 */ }
+    await done.catch(() => undefined);
+    throw e;
+  }
+  try { await done; } catch (e) { throw writeError(e); }
+  return out;
+}
+
+async function migrateFromLs(db: IDBDatabase): Promise<void> {
+  const hasOld = localStorage.getItem(KEY) !== null || localStorage.getItem(V1_KEY) !== null;
+  const t = db.transaction(['rooms', 'meta'], 'readwrite');
+  const rooms = t.objectStore('rooms'), meta = t.objectStore('meta');
+  const done = new Promise<void>((resolve, reject) => { t.oncomplete = () => resolve(); t.onabort = t.onerror = () => reject(t.error); });
+  let n = await req(rooms.count());
+  let moved = false;
+  if (hasOld && n === 0) {
+    const old = loadLs();
+    for (const r of old.rooms) rooms.put(r);
+    meta.put(old.next, 'next');
+    n = old.rooms.length;
+    moved = true;
+  }
+  await done;
+  // 옮긴 트랜잭션이 끝난 뒤에만 예전 자료를 지운다.
+  if (moved) localStorage.removeItem(KEY);
+  setCountMirror(n);
+}
+
+async function nextId(meta: IDBObjectStore): Promise<string> {
+  const next = ((await req(meta.get('next'))) as number | undefined) ?? 1;
+  meta.put(next + 1, 'next');
+  return `local-${next}`;
+}
+
+// localStorage 대신(IndexedDB 없음) ─────────────────────────────────
+
+const lsRooms = {
+  count() { return loadLs().rooms.length; },
+  async clear() { localStorage.removeItem(KEY); },
+  async list() { return loadLs().rooms.map(strip).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); },
+  async get(id: string) {
+    const r = loadLs().rooms.find(x => x.id === id);
     if (!r) throw notFound();
     return structuredClone(r);
   },
-  async create(name, data) {
-    const db = load();
-    if (db.rooms.length >= LOCAL_LIMIT) throw new ApiError(409, 'ROOM_LIMIT', `이 기기에는 방을 ${LOCAL_LIMIT}개까지 만들 수 있어요`);
+  async create(name: string, data: RoomDoc) {
+    const db = loadLs();
+    if (db.rooms.length >= LOCAL_LIMIT) throw limitError();
     const now = new Date().toISOString();
     const r: RoomFull = { id: `local-${db.next++}`, name, data, preview: previewOf(data), version: 0, createdAt: now, updatedAt: now };
     db.rooms.push(r);
-    persist(db);
+    persistLs(db);
     return structuredClone(r);
   },
-  async save(id, data, version) {
-    const db = load();
+  async save(id: string, data: RoomDoc, version: number) {
+    const db = loadLs();
     const r = db.rooms.find(x => x.id === id);
     if (!r) throw notFound();
     if (r.version !== version) throw new ConflictError(structuredClone(r));
@@ -151,33 +258,122 @@ export const localRooms: RoomStore & { count(): number; clear(): void } = {
     r.preview = previewOf(data);
     r.version += 1;
     r.updatedAt = new Date().toISOString();
-    persist(db);
+    persistLs(db);
     return structuredClone(r);
   },
-  async rename(id, name) {
-    const db = load();
+  async rename(id: string, name: string) {
+    const db = loadLs();
     const r = db.rooms.find(x => x.id === id);
     if (!r) throw notFound();
     r.name = name;
     r.updatedAt = new Date().toISOString();
-    persist(db);
+    persistLs(db);
     return strip(structuredClone(r));
   },
-  async duplicate(id) {
-    const db = load();
+  async duplicate(id: string) {
+    const db = loadLs();
     const r = db.rooms.find(x => x.id === id);
     if (!r) throw notFound();
-    if (db.rooms.length >= LOCAL_LIMIT) throw new ApiError(409, 'ROOM_LIMIT', `이 기기에는 방을 ${LOCAL_LIMIT}개까지 만들 수 있어요`);
+    if (db.rooms.length >= LOCAL_LIMIT) throw limitError();
     const now = new Date().toISOString();
     const copy: RoomFull = { ...structuredClone(r), id: `local-${db.next++}`, name: `${r.name} 사본`.slice(0, 40), version: 0, createdAt: now, updatedAt: now };
     db.rooms.push(copy);
-    persist(db);
+    persistLs(db);
+    return strip(copy);
+  },
+  async remove(id: string) {
+    const db = loadLs();
+    db.rooms = db.rooms.filter(x => x.id !== id);
+    persistLs(db);
+  },
+};
+
+/** IndexedDB를 쓸 수 있으면 그쪽, 아니면 localStorage. */
+async function useIdb(): Promise<boolean> {
+  return (await idb()) !== null;
+}
+
+export const localRooms: RoomStore & { count(): number; clear(): Promise<void>; backend(): Promise<'indexeddb' | 'localstorage'> } = {
+  kind: 'local',
+  /** 동기 개수(가입·탈퇴 안내용). IndexedDB면 마지막 트랜잭션 뒤 거울 값. */
+  count() {
+    const mirror = localStorage.getItem(COUNT_KEY);
+    if (mirror !== null && localStorage.getItem(KEY) === null) return Number(mirror) || 0;
+    return lsRooms.count();
+  },
+  async backend() { return (await useIdb()) ? 'indexeddb' : 'localstorage'; },
+  async clear() {
+    if (!(await useIdb())) { await lsRooms.clear(); return; }
+    await tx('readwrite', async s => { s.rooms.clear(); });
+    setCountMirror(0);
+  },
+  async list() {
+    if (!(await useIdb())) return lsRooms.list();
+    const all = await tx('readonly', s => req(s.rooms.getAll() as IDBRequest<RoomFull[]>));
+    return all.map(strip).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  },
+  async get(id) {
+    if (!(await useIdb())) return lsRooms.get(id);
+    const r = await tx('readonly', s => req(s.rooms.get(id) as IDBRequest<RoomFull | undefined>));
+    if (!r) throw notFound();
+    return r;
+  },
+  async create(name, data) {
+    if (!(await useIdb())) return lsRooms.create(name, data);
+    const { room, n } = await tx('readwrite', async s => {
+      const n = await req(s.rooms.count());
+      if (n >= LOCAL_LIMIT) throw limitError();
+      const now = new Date().toISOString();
+      const room: RoomFull = { id: await nextId(s.meta), name, data, preview: previewOf(data), version: 0, createdAt: now, updatedAt: now };
+      s.rooms.put(room);
+      return { room, n: n + 1 };
+    });
+    setCountMirror(n);
+    return structuredClone(room);
+  },
+  async save(id, data, version) {
+    if (!(await useIdb())) return lsRooms.save(id, data, version);
+    return tx('readwrite', async s => {
+      const r = await req(s.rooms.get(id) as IDBRequest<RoomFull | undefined>);
+      if (!r) throw notFound();
+      if (r.version !== version) throw new ConflictError(r);
+      const next: RoomFull = { ...r, data, preview: previewOf(data), version: r.version + 1, updatedAt: new Date().toISOString() };
+      s.rooms.put(next);
+      return next;
+    });
+  },
+  async rename(id, name) {
+    if (!(await useIdb())) return lsRooms.rename(id, name);
+    return tx('readwrite', async s => {
+      const r = await req(s.rooms.get(id) as IDBRequest<RoomFull | undefined>);
+      if (!r) throw notFound();
+      const next = { ...r, name, updatedAt: new Date().toISOString() };
+      s.rooms.put(next);
+      return strip(next);
+    });
+  },
+  async duplicate(id) {
+    if (!(await useIdb())) return lsRooms.duplicate(id);
+    const { copy, n } = await tx('readwrite', async s => {
+      const r = await req(s.rooms.get(id) as IDBRequest<RoomFull | undefined>);
+      if (!r) throw notFound();
+      const n = await req(s.rooms.count());
+      if (n >= LOCAL_LIMIT) throw limitError();
+      const now = new Date().toISOString();
+      const copy: RoomFull = { ...r, id: await nextId(s.meta), name: `${r.name} 사본`.slice(0, 40), version: 0, createdAt: now, updatedAt: now };
+      s.rooms.put(copy);
+      return { copy, n: n + 1 };
+    });
+    setCountMirror(n);
     return strip(copy);
   },
   async remove(id) {
-    const db = load();
-    db.rooms = db.rooms.filter(x => x.id !== id);
-    persist(db);
+    if (!(await useIdb())) return lsRooms.remove(id);
+    const n = await tx('readwrite', async s => {
+      await req(s.rooms.delete(id));
+      return req(s.rooms.count());
+    });
+    setCountMirror(n);
   },
 };
 
@@ -202,6 +398,22 @@ export function takePending(id: string): { data: RoomDoc; at: number } | null {
 }
 export function dropPending(id: string): void {
   localStorage.removeItem(PENDING + id);
+}
+
+/**
+ * 같은 스캔(scanId)으로 이미 만든 방(기획서 10-3: 같은 ID를 다시 받아도 방이 중복되지 않게).
+ * 목록 미리보기에 scanId가 있으면 그것으로 찾고, 이 기기 저장소는 예전 방까지 문서를 열어 확인한다.
+ */
+export async function findScanRoom(store: RoomStore, scanId: string): Promise<RoomMeta | null> {
+  const list = await store.list();
+  const hit = list.find(r => r.preview?.scanId === scanId);
+  if (hit || store.kind !== 'local') return hit ?? null;
+  for (const m of list) {
+    if (m.preview?.scanId) continue;
+    const r = await store.get(m.id).catch(() => null);
+    if (r?.data.scan?.scanId === scanId) return m;
+  }
+  return null;
 }
 
 /** 다음 기본 방 이름: 내 방, 새 방 2, 새 방 3… */

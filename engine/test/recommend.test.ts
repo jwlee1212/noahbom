@@ -186,25 +186,30 @@ describe('구매 규격 안내', () => {
 });
 
 describe('실측 안내 그림과 좁은 곳', () => {
-  it('빠듯한 두 가구 사이에 치수선을 긋는다', () => {
+  it('문짝이 닿을지 애매한 곳에 치수선을 긋는다', () => {
     const r: Room = { width: 300, depth: 300, doors: [{ id: 'door', wall: 'bottom', offset: 0, length: 80, hinge: 'start', swing: 'out' }] };
-    const a: Furniture = { id: 'a', kind: 'bed', width: 100, depth: 200, x: 0, y: 0, rotation: 0 };
-    const b: Furniture = { id: 'b', kind: 'desk', width: 100, depth: 60, x: 103, y: 0, rotation: 0 };
-    const layout = { furniture: [a, b] };
-    const tight = evaluate(r, layout).issues.find(i => i.key === 'tight:a|b')!;
-    const fig = issueFigure(r, layout, tight);
+    const w: Furniture = { id: 'w', kind: 'wardrobe', width: 100, depth: 60, x: 100, y: 0, rotation: 0 };
+    const bed: Furniture = { id: 'b', kind: 'bed', width: 100, depth: 200, x: 0, y: 113, rotation: 90 };
+    const layout = { furniture: [w, bed] };
+    const unsure = evaluate(r, layout).issues.find(i => i.key === 'action:wardrobeDoor:w:b')!;
+    const fig = issueFigure(r, layout, unsure);
     expect(fig.gapLine?.label).toBe('3cm');
-    expect(fig.dims.map(d => d.label)).toEqual(expect.arrayContaining(['폭 100cm', '길이 200cm', '깊이 60cm']));
+    expect(fig.shapes.filter(Boolean).length).toBe(2);
+    expect(fig.overlapping).toBe(false);
+    expect(fig.dims.map(d => d.label)).toEqual(expect.arrayContaining(['폭 100cm', '깊이 60cm', '문짝 폭 50cm', '길이 200cm']));
     expect(fig.tips).toContain('침대는 매트리스가 아니라 프레임 바깥쪽 끝에서 끝까지 재 주세요');
+    expect(fig.tips[0]).toMatch(/^가장 도움이 되는 한 곳: /);
   });
 
   it('깊이 치수선은 옆 가구와 겹치지 않는 쪽에 긋는다', () => {
     const r: Room = { width: 300, depth: 300, doors: [{ id: 'door', wall: 'bottom', offset: 0, length: 80, hinge: 'start', swing: 'out' }] };
     const a: Furniture = { id: 'a', kind: 'wardrobe', doorType: 'sliding', width: 100, depth: 60, x: 0, y: 0, rotation: 0 };
     const b: Furniture = { id: 'b', kind: 'desk', width: 120, depth: 60, x: 103, y: 0, rotation: 0 };
-    const layout = { furniture: [a, b] };
-    const tight = evaluate(r, layout).issues.find(i => i.key === 'tight:a|b')!;
-    const deskDepth = issueFigure(r, layout, tight).dims.find(d => d.label === '깊이 60cm' && d.from.x > 100)!;
+    const bed: Furniture = { id: 'c', kind: 'bed', width: 100, depth: 200, x: 100, y: 132, rotation: 90 };
+    const layout = { furniture: [a, b, bed] };
+    const chair = evaluate(r, layout).issues.find(i => i.key === 'action:chair:b:c')!;
+    expect(chair.verdict).toBe('uncertain');
+    const deskDepth = issueFigure(r, layout, chair).dims.find(d => d.label === '깊이 60cm' && d.from.x > 100)!;
     // 책상 왼쪽은 옷장이 붙어 있으니 오른쪽 옆면에 긋는다
     expect(deskDepth.offset.x).toBeGreaterThan(0);
     expect(deskDepth.from.x).toBeCloseTo(223);
@@ -217,7 +222,7 @@ describe('실측 안내 그림과 좁은 곳', () => {
     const layout = { furniture: [a, b] };
     const smaller = resizeForMeasure(r, layout, 'b', 114, 60)!;
     expect(smaller.x).toBe(109);
-    expect(evaluate(r, { furniture: [a, smaller] }).issues.filter(i => i.type === 'tight')).toEqual([]);
+    expect(evaluate(r, { furniture: [a, smaller] }).issues.filter(i => i.verdict === 'uncertain')).toEqual([]);
     const bigger = resizeForMeasure(r, layout, 'b', 126, 60)!;
     expect(bigger.x).toBe(103);
     // 양쪽 다 막히면 못 넣는다

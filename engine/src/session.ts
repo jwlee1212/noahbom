@@ -2,23 +2,29 @@ import { compareLayouts, type Comparison } from './compare.js';
 import { DEFAULT_CRITERIA, type Criteria } from './criteria.js';
 import { checkPlacement, evaluate } from './evaluate.js';
 import { footprint } from './furniture.js';
+import { resizeAnchored } from './sizes.js';
 import { clampToRoom } from './snap.js';
-import type { Evaluation, Furniture, Layout, PlacementCheck, Room, Rotation } from './types.js';
+import type { Evaluation, Furniture, Layout, PlacementCheck, PosSource, ProductCandidate, Room, Rotation, SizeSource } from './types.js';
 
 export type LayoutOp =
   /** 위치(와 회전)를 한 번에 바꾼다. 끌어다 놓기 한 번 = 되돌리기 한 단계. */
-  | { type: 'place'; id: string; x: number; y: number; rotation?: Rotation }
+  | { type: 'place'; id: string; x: number; y: number; rotation?: Rotation; source?: PosSource }
   /** 바닥 영역 가운데를 기준으로 돌리고 방 안으로 당긴다. */
   | { type: 'rotate'; id: string; rotation: Rotation }
   | { type: 'add'; furniture: Furniture }
   | { type: 'remove'; id: string }
-  /** 크기를 바꾼다(실측값 입력, 규격 바꾸기). 왼쪽 위 모서리는 그대로. */
-  | { type: 'resize'; id: string; width: number; depth: number }
+  /**
+   * 크기를 바꾼다(실측값 입력, 규격 바꾸기). 왼쪽 위 모서리는 그대로(x·y를 주면 그 자리로). source를 주면 값의 출처로 남긴다.
+   * source가 'measured'면 measured에 적은 칸(기본 둘 다)은 값이 같아도 ‘실측’으로 남긴다.
+   */
+  | { type: 'resize'; id: string; width: number; depth: number; x?: number; y?: number; source?: SizeSource; measured?: ('width' | 'depth')[] }
   | { type: 'setLock'; id: string; locked: boolean }
   /** 가진 가구인지(구매 규격 안내는 새로 살 가구에만). */
   | { type: 'setOwned'; id: string; owned: boolean }
+  /** 새로 살 가구의 제품 후보(최대 3개). 자리·크기는 그대로. */
+  | { type: 'setCandidates'; id: string; candidates: ProductCandidate[] }
   /** 추천 안을 고르면 가구 자리·크기를 한 번에 바꾼다(되돌리기 한 단계). 잠근 가구는 그대로여야 한다. */
-  | { type: 'arrange'; layout: Layout };
+  | { type: 'arrange'; layout: Layout; source?: SizeSource };
 
 export type ApplyResult =
   | { ok: true }
@@ -59,12 +65,37 @@ export class LayoutSession {
   private past: Layout[] = [];
   private future: Layout[] = [];
   private saves = new Map<string, SavedLayout>();
+  /** 옮기거나 새로 놓은 가구 위치의 출처. 바꿔본 방에서는 계획이라 오차가 없고(planned), 방을 처음 그릴 때는 눈대중(eyeball)이다. */
+  readonly positionSource: PosSource;
 
-  constructor(room: Room, original: Layout, options: { criteria?: Criteria; startFrom?: 'original' | 'empty' } = {}) {
+  constructor(room: Room, original: Layout, options: { criteria?: Criteria; startFrom?: 'original' | 'empty'; positionSource?: PosSource } = {}) {
     this.room = room;
     this.criteria = options.criteria ?? DEFAULT_CRITERIA;
     this.original = freeze(original);
     this._working = options.startFrom === 'empty' ? { furniture: [] } : clone(original);
+    this.positionSource = options.positionSource ?? 'planned';
+  }
+
+  /** 옮긴 가구 위치의 출처를 남긴다. 원래 자리로 돌아오면 원래 출처로 되돌린다. source를 주면(잰 자리) 그 값을 쓴다. */
+  private markPos(f: Furniture, source?: PosSource): void {
+    const o = this.original.furniture.find(x => x.id === f.id);
+    const src = { ...(f.src ?? {}) };
+    if (source) {
+      src.pos = source;
+    } else if (o && o.x === f.x && o.y === f.y && o.rotation === f.rotation) {
+      if (o.src?.pos) src.pos = o.src.pos; else delete src.pos;
+    } else {
+      src.pos = this.positionSource;
+    }
+    if (Object.keys(src).length) f.src = src; else delete f.src;
+  }
+
+  private markSize(f: Furniture, before: { width: number; depth: number }, source: SizeSource | undefined, force: ('width' | 'depth')[] = []): void {
+    if (!source) return;
+    const src = { ...(f.src ?? {}) };
+    if (f.width !== before.width || force.includes('width')) src.width = source;
+    if (f.depth !== before.depth || force.includes('depth')) src.depth = source;
+    f.src = src;
   }
 
   /** 바꿔본 방의 사본. */
@@ -91,6 +122,7 @@ export class LayoutSession {
       case 'add': {
         if (next.furniture.some(f => f.id === op.furniture.id)) return { result: { ok: false, reason: 'duplicateId' } };
         const f = { ...op.furniture };
+        if (!f.src?.pos) f.src = { ...(f.src ?? {}), pos: this.positionSource };
         next.furniture.push(f);
         return this.checked(next, f);
       }
@@ -113,19 +145,31 @@ export class LayoutSession {
         f.owned = op.owned;
         return { result: { ok: true }, layout: next };
       }
+      case 'setCandidates': {
+        const f = find(op.id);
+        if (!f) return { result: { ok: false, reason: 'notFound' } };
+        const list = op.candidates.slice(0, 3).map(c => ({ ...c }));
+        if (list.length) f.candidates = list; else delete f.candidates;
+        return { result: { ok: true }, layout: next };
+      }
       case 'place': {
         const f = find(op.id);
         if (!f) return { result: { ok: false, reason: 'notFound' } };
         if (f.locked) return { result: { ok: false, reason: 'locked' } };
         f.x = op.x; f.y = op.y;
         if (op.rotation !== undefined) f.rotation = op.rotation;
+        this.markPos(f, op.source);
         return this.checked(next, f);
       }
       case 'resize': {
         const f = find(op.id);
         if (!f) return { result: { ok: false, reason: 'notFound' } };
         if (f.locked) return { result: { ok: false, reason: 'locked' } };
+        const before = { width: f.width, depth: f.depth };
         f.width = op.width; f.depth = op.depth;
+        if (op.x !== undefined) f.x = op.x;
+        if (op.y !== undefined) f.y = op.y;
+        this.markSize(f, before, op.source, op.source === 'measured' ? (op.measured ?? ['width', 'depth']) : []);
         return this.checked(next, f);
       }
       case 'arrange': {
@@ -135,7 +179,17 @@ export class LayoutSession {
         }
         const arranged = next.furniture.map(f => {
           const g = incoming.get(f.id)!;
-          return { ...f, x: g.x, y: g.y, rotation: g.rotation, width: g.width, depth: g.depth, ...(g.doorType ? { doorType: g.doorType } : {}) };
+          const out: Furniture = {
+            ...f, x: g.x, y: g.y, rotation: g.rotation, width: g.width, depth: g.depth,
+            ...(g.doorType ? { doorType: g.doorType } : {}),
+            ...(g.leaves ? { leaves: g.leaves } : {}), ...(g.hinge ? { hinge: g.hinge } : {}),
+          };
+          // 옷장 문짝 수는 고른 규격을 따른다(제품 후보에서 정한 짝 수가 다음 규격에 남지 않게).
+          if (f.kind === 'wardrobe' && !g.leaves) delete out.leaves;
+          if (g.src) out.src = { ...(f.src ?? {}), ...g.src };
+          if (g.x !== f.x || g.y !== f.y || g.rotation !== f.rotation) this.markPos(out);
+          this.markSize(out, { width: f.width, depth: f.depth }, op.source);
+          return out;
         });
         for (const f of next.furniture) {
           const g = incoming.get(f.id)!;
@@ -161,6 +215,7 @@ export class LayoutSession {
         f.x = cx - after.w / 2; f.y = cy - after.h / 2;
         const p = clampToRoom(this.room, f);
         f.x = p.x; f.y = p.y;
+        this.markPos(f);
         return this.checked(next, f);
       }
     }
@@ -192,6 +247,59 @@ export class LayoutSession {
     this.past.push(this._working);
     this._working = next;
     return true;
+  }
+
+  /**
+   * 잰 크기 기록(기획서 7-3). 잰 값은 그 가구의 사실이라 바꿔본 방뿐 아니라 원래 방·저장본·되돌리기 기록에도
+   * 함께 고치고, 고친 칸의 출처를 ‘실측’으로 남겨 같은 치수를 다시 묻지 않는다. 되돌리기 한 단계가 아니다(다시 재서 고친다).
+   * 바꿔본 방에서는 at(실측 안내가 고른 자리, resizeForMeasure)을 쓰고, 다른 기록은 등을 댄 벽 쪽을 고정해 크기만 바꾼다.
+   */
+  recordMeasurement(id: string, m: { width: number; depth: number; measured: ('width' | 'depth')[] }, at?: Furniture): ApplyResult {
+    const cur = this._working.furniture.find(f => f.id === id);
+    if (!cur) return { ok: false, reason: 'notFound' };
+    if (cur.locked) return { ok: false, reason: 'locked' };
+    const mark = (g: Furniture): Furniture => {
+      const src = { ...(g.src ?? {}) };
+      for (const k of m.measured) src[k] = 'measured';
+      return { ...g, src };
+    };
+    const target = mark({ ...cur, width: m.width, depth: m.depth, ...(at ? { x: at.x, y: at.y } : {}) });
+    const next: Layout = { furniture: this._working.furniture.map(f => (f.id === id ? target : { ...f })) };
+    const placement = checkPlacement(this.room, next, target);
+    if (!placement.ok) return { ok: false, reason: 'invalidPlacement', placement };
+    const fix = (l: Layout): Layout => ({
+      furniture: l.furniture.map(f => (f.id === id ? mark(resizeAnchored(this.room, l, f, { width: m.width, depth: m.depth }, this.criteria)) : f)),
+    });
+    this._working = next;
+    (this as { original: Layout }).original = freeze(fix(this.original));
+    for (const [k, sv] of this.saves) this.saves.set(k, { ...sv, layout: freeze(fix(sv.layout)) });
+    this.past = this.past.map(fix);
+    this.future = this.future.map(fix);
+    return { ok: true };
+  }
+
+  /**
+   * 잰 자리 기록. 두 곳 사이를 줄자로 쟀다면 그 가구는 실제 방(원래 자리)에 있다. 원래 방과, 같은 자리에 둔
+   * 저장본·되돌리기 기록을 함께 고치고 위치 출처를 ‘실측’으로 남긴다. 옮겨 본 자리(계획)는 잴 수 없어 거절한다.
+   */
+  recordPosition(id: string, x: number, y: number): ApplyResult {
+    const cur = this._working.furniture.find(f => f.id === id);
+    if (!cur) return { ok: false, reason: 'notFound' };
+    if (cur.locked) return { ok: false, reason: 'locked' };
+    const o = this.original.furniture.find(f => f.id === id);
+    const same = (f: Furniture) => f.x === cur.x && f.y === cur.y && f.rotation === cur.rotation;
+    if (!o || !same(o)) return { ok: false, reason: 'invalidPlacement' };
+    const move = (f: Furniture): Furniture => ({ ...f, x, y, src: { ...(f.src ?? {}), pos: 'measured' } });
+    const next: Layout = { furniture: this._working.furniture.map(f => (f.id === id ? move(f) : { ...f })) };
+    const placement = checkPlacement(this.room, next, next.furniture.find(f => f.id === id)!);
+    if (!placement.ok) return { ok: false, reason: 'invalidPlacement', placement };
+    const fix = (l: Layout): Layout => ({ furniture: l.furniture.map(f => (f.id === id && same(f) ? move(f) : f)) });
+    this._working = next;
+    (this as { original: Layout }).original = freeze(fix(this.original));
+    for (const [k, sv] of this.saves) this.saves.set(k, { ...sv, layout: freeze(fix(sv.layout)) });
+    this.past = this.past.map(fix);
+    this.future = this.future.map(fix);
+    return { ok: true };
   }
 
   /** 바꿔본 방을 원래 방으로 되돌린다(이것도 되돌리기 가능). */
@@ -236,8 +344,8 @@ export class LayoutSession {
     return { room: this.room, original: clone(this.original), working: clone(this._working), saves: this.listSaves().map(s => ({ ...s, layout: clone(s.layout) })) };
   }
 
-  static fromSnapshot(s: SessionSnapshot, criteria?: Criteria): LayoutSession {
-    const session = new LayoutSession(s.room, s.original, criteria ? { criteria } : {});
+  static fromSnapshot(s: SessionSnapshot, criteria?: Criteria, positionSource?: PosSource): LayoutSession {
+    const session = new LayoutSession(s.room, s.original, { ...(criteria ? { criteria } : {}), ...(positionSource ? { positionSource } : {}) });
     session._working = clone(s.working);
     for (const sv of s.saves) session.saves.set(sv.name, { ...sv, layout: freeze(sv.layout) });
     return session;

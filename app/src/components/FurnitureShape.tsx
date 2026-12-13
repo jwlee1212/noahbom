@@ -1,5 +1,6 @@
-import { footprint, type Furniture } from '@noahbom/engine';
+import { DEFAULT_CRITERIA, chairOf, footprint, leafLayout, type Furniture, type Verdict } from '@noahbom/engine';
 import { furnitureMatrix } from '../geom';
+import { MarkGlyph, type Mark } from '../verdict';
 
 /**
  * 앞면 높이(cm, 그림용). 살짝 기울인 탑뷰라서 윗면은 이만큼 납작하게 눌러 그리고,
@@ -7,14 +8,37 @@ import { furnitureMatrix } from '../geom';
  */
 const FRONT: Record<Furniture['kind'], number> = { bed: 12, desk: 12, wardrobe: 24 };
 
-export type ShapeState = 'normal' | 'bad' | 'warn' | 'ok';
+/** bad·warn은 예전 두 단계(끌 때 빨강/초록 등). 판정(Verdict)을 그대로 넣으면 판정별 색·모양으로 그린다. */
+export type ShapeState = 'normal' | 'bad' | 'warn' | 'ok' | Verdict;
+
+/** 눌러 보기 상태(기획서 4-3 ③). */
+export interface Pose {
+  /** 책상 앞면에서 의자 뒤 끝까지(cm). 없으면 넣어 둔 자리. */
+  chair?: number;
+  /** 여닫이 문짝마다 열린 각도(°). */
+  leaves?: number[];
+  /** 슬라이딩 문을 밀어 연 상태. */
+  slide?: boolean;
+}
 
 interface Props {
   f: Furniture;
   state: ShapeState;
   selected: boolean;
-  /** 의자 빼기·문 열기 동작 재생 중. */
-  motion: boolean;
+  /** 의자·문 상태. */
+  pose?: Pose;
+}
+
+const OUTLINE: Record<Exclude<ShapeState, 'normal'>, string> = {
+  bad: 'var(--bad)', collision: 'var(--bad)', blocked: 'var(--blocked)', conditional: 'var(--cond)',
+  warn: 'var(--warn)', tight: 'var(--warn)', uncertain: 'var(--unsure)', ok: 'var(--good)',
+};
+
+function markOf(state: ShapeState): Mark | null {
+  if (state === 'normal') return null;
+  if (state === 'bad') return 'collision';
+  if (state === 'warn') return 'tight';
+  return state;
 }
 
 /** 화면 아래쪽(보는 사람 쪽)을 향한 면. */
@@ -76,11 +100,14 @@ function DeskTop({ f }: { f: Furniture }) {
   );
 }
 
-function Chair({ f, motion }: { f: Furniture; motion: boolean }) {
+function Chair({ f, reach }: { f: Furniture; reach?: number }) {
   const W = f.width, D = f.depth;
-  const s = Math.min(44, W * 0.45);
-  const pull = motion ? 44 : 0;
-  const x = W / 2 - s / 2, y = D - 18;
+  const ch = chairOf(f, DEFAULT_CRITERIA);
+  const s = Math.min(44, W * 0.45, ch.width * 0.8);
+  // 등받이 끝이 판정의 의자 끝(책상 앞면 + 넣은 길이)에 오도록 그린다. 빼면 그만큼 앞으로 민다.
+  const H = s * 0.86 + 7;
+  const pull = Math.max(0, (reach ?? ch.inReach) - ch.inReach);
+  const x = W / 2 - s / 2, y = D + ch.inReach - H;
   return (
     <g className="chair" style={{ transform: `translate(0px, ${pull}px)` }}>
       <rect x={x + 2} y={y + 4} width={s} height={s * 0.92} rx={11} fill="var(--soft-shadow)" />
@@ -94,7 +121,7 @@ function Chair({ f, motion }: { f: Furniture; motion: boolean }) {
 function WardrobeTop({ f, motion }: { f: Furniture; motion: boolean }) {
   const W = f.width, D = f.depth;
   const sliding = f.doorType === 'sliding';
-  const leaves = W <= 60 ? 1 : 2;
+  const leaves = leafLayout(f, DEFAULT_CRITERIA).length;
   return (
     <g>
       <rect width={W} height={D} rx={5} fill="var(--wardrobe)" {...INK} />
@@ -116,22 +143,21 @@ function WardrobeTop({ f, motion }: { f: Furniture; motion: boolean }) {
   );
 }
 
-/** 여닫이 문짝. 동작 공간과 맞도록 납작하게 누르지 않은 바닥 좌표에 그린다. */
-function WardrobeLeaves({ f, motion }: { f: Furniture; motion: boolean }) {
-  const W = f.width, D = f.depth;
-  const leaves = W <= 60 ? 1 : 2;
-  const r = W / leaves;
-  const ang = motion ? 82 : 0;
+/** 여닫이 문짝. 동작 공간과 맞도록 납작하게 누르지 않은 바닥 좌표에, 판정과 같은 문짝 나눔·경첩으로 그린다. */
+function WardrobeLeaves({ f, angles }: { f: Furniture; angles: number[] }) {
+  const D = f.depth;
+  const open = angles.some(a => a > 0);
   return (
-    <g className={`leaves ${motion ? 'open' : ''}`}>
-      <g className="leaf" style={{ transformOrigin: `0px ${D}px`, transform: `rotate(${ang}deg)` }}>
-        <rect x={0} y={D - 4} width={r} height={4} rx={1.5} fill="var(--wardrobe-door)" stroke="var(--ink)" strokeWidth={0.8} />
-      </g>
-      {leaves === 2 && (
-        <g className="leaf" style={{ transformOrigin: `${W}px ${D}px`, transform: `rotate(${-ang}deg)` }}>
-          <rect x={W - r} y={D - 4} width={r} height={4} rx={1.5} fill="var(--wardrobe-door)" stroke="var(--ink)" strokeWidth={0.8} />
-        </g>
-      )}
+    <g className={`leaves ${open ? 'open' : ''}`}>
+      {leafLayout(f, DEFAULT_CRITERIA).map((l, i) => {
+        const ang = angles[i] ?? 0;
+        const sign = l.hingeU === l.u0 ? 1 : -1;
+        return (
+          <g key={i} className="leaf" style={{ transformOrigin: `${l.hingeU}px ${D}px`, transform: `rotate(${sign * ang}deg)` }}>
+            <rect x={l.u0} y={D - 4} width={l.u1 - l.u0} height={4} rx={1.5} fill="var(--wardrobe-door)" stroke="var(--ink)" strokeWidth={0.8} />
+          </g>
+        );
+      })}
     </g>
   );
 }
@@ -215,7 +241,7 @@ function WardrobeFace({ f, x, y, w, h, motion }: FaceProps) {
       </g>
     );
   }
-  const leaves = f.width <= 60 ? 1 : 2;
+  const leaves = leafLayout(f, DEFAULT_CRITERIA).length;
   const pw = w / leaves;
   return (
     <g>
@@ -237,19 +263,22 @@ function WardrobeFace({ f, x, y, w, h, motion }: FaceProps) {
 
 /* ───────────── 합치기 ───────────── */
 
-export function FurnitureShape({ f, state, selected, motion }: Props) {
+export function FurnitureShape({ f, state, selected, pose }: Props) {
+  const angles = pose?.leaves ?? [];
+  const motion = f.doorType === 'sliding' ? !!pose?.slide : angles.some(a => a > 0);
   const fp = footprint(f);
   const h = Math.min(FRONT[f.kind], fp.h * 0.4);
   const k = (fp.h - h) / fp.h;
   const squash = `translate(0 ${fp.y}) scale(1 ${k}) translate(0 ${-fp.y}) ${furnitureMatrix(f)}`;
   const plan = furnitureMatrix(f);
   const face: FaceProps = { f, x: fp.x, y: fp.y + fp.h - h, w: fp.w, h, motion };
-  const outline = state === 'bad' ? 'var(--bad)' : state === 'warn' ? 'var(--warn)' : state === 'ok' ? 'var(--good)' : selected ? 'var(--navy)' : 'none';
+  const outline = state !== 'normal' ? OUTLINE[state] : selected ? 'var(--navy)' : 'none';
+  const mark = markOf(state);
   return (
     <g>
       {/* 책상 다리 사이처럼 빈 곳을 눌러도 집히도록 바닥 자리 전체를 잡는 영역 */}
       <rect className="hit" x={fp.x} y={fp.y} width={fp.w} height={fp.h} fill="transparent" />
-      {f.kind === 'desk' && <g transform={plan}><Chair f={f} motion={motion} /></g>}
+      {f.kind === 'desk' && <g transform={plan}><Chair f={f} {...(pose?.chair !== undefined ? { reach: pose.chair } : {})} /></g>}
       <g transform={squash}>
         {f.kind === 'bed' && <BedTop f={f} />}
         {f.kind === 'desk' && <DeskTop f={f} />}
@@ -262,21 +291,15 @@ export function FurnitureShape({ f, state, selected, motion }: Props) {
         {/* 윗면과 앞면이 만나는 모서리의 밝은 선 */}
         {f.kind !== 'desk' && <path d={`M${fp.x + 4} ${face.y + 0.8}H${fp.x + fp.w - 4}`} stroke="var(--highlight)" strokeWidth={1.2} strokeLinecap="round" />}
       </g>
-      {f.kind === 'wardrobe' && f.doorType !== 'sliding' && <g transform={plan} pointerEvents="none"><WardrobeLeaves f={f} motion={motion} /></g>}
+      {f.kind === 'wardrobe' && f.doorType !== 'sliding' && <g transform={plan} pointerEvents="none"><WardrobeLeaves f={f} angles={angles} /></g>}
       {outline !== 'none' && (
         <rect x={fp.x - 2.5} y={fp.y - 2.5} width={fp.w + 5} height={fp.h + 5} rx={8} fill="none"
-          stroke={outline} strokeWidth={selected && state === 'normal' ? 2.4 : 3} pointerEvents="none" />
+          stroke={outline} strokeWidth={selected && state === 'normal' ? 2.4 : 3} pointerEvents="none"
+          strokeDasharray={state === 'uncertain' ? '6 3' : undefined} />
       )}
-      {state === 'bad' && (
+      {mark && mark !== 'ok' && (
         <g transform={`translate(${fp.x + fp.w - 2} ${fp.y + 2})`} pointerEvents="none">
-          <circle r="8" fill="var(--bad)" stroke="var(--surface)" strokeWidth="1.5" />
-          <path d="M-3 -3L3 3M3 -3L-3 3" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
-        </g>
-      )}
-      {state === 'warn' && (
-        <g transform={`translate(${fp.x + fp.w - 2} ${fp.y + 2})`} pointerEvents="none">
-          <circle r="8" fill="var(--warn)" stroke="var(--surface)" strokeWidth="1.5" />
-          <text y="3.6" textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--warn-ink)">!</text>
+          <MarkGlyph mark={mark} />
         </g>
       )}
       {f.locked && (

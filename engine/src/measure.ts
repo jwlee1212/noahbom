@@ -1,8 +1,9 @@
+import { leafLayout } from './actions.js';
 import { DEFAULT_CRITERIA, type Criteria } from './criteria.js';
-import { allClearances, fixtureRect } from './evaluate.js';
+import { shapeOf } from './evaluate.js';
 import { footprint, furnitureName, toWorld } from './furniture.js';
-import { closestPoints, pointRectDistance, rectToPolygon } from './geometry.js';
-import type { Issue, Layout, Point, Polygon, Room } from './types.js';
+import { EPS, closestPoints, pointRectDistance, signedGap, wallGap } from './geometry.js';
+import type { Issue, Layout, Point, Polygon, Room, ShapeRef } from './types.js';
 
 /**
  * 실측 안내(기획서 6-9) 그림 재료. 빠듯한 판정에 쓰인 간격과, 다시 재 볼 가구 치수를 치수선으로 돌려준다.
@@ -18,6 +19,10 @@ export interface DimLine {
 export interface IssueFigure {
   /** 강조할 가구·고정 요소 id. */
   ids: string[];
+  /** 결론을 가른 두 도형(문짝이 지나가는 자리, 뺀 의자 등). 벽이면 null. */
+  shapes: (Polygon | null)[];
+  /** 두 도형이 겹치는지(겹친 곳에 빗금). */
+  overlapping: boolean;
   /** 빠듯한 간격(가장 가까운 두 점). */
   gapLine?: DimLine;
   /** 다시 재 볼 가구 치수. */
@@ -26,41 +31,76 @@ export interface IssueFigure {
   tips: string[];
 }
 
-function bodyPolygon(room: Room, layout: Layout, id: string): Polygon | null {
-  const f = layout.furniture.find(o => o.id === id);
-  if (f) return rectToPolygon(footprint(f));
-  const fx = room.fixtures?.find(o => o.id === id);
-  return fx ? rectToPolygon(fixtureRect(fx)) : null;
-}
-
 function norm(p: Point): Point {
   const l = Math.hypot(p.x, p.y) || 1;
   return { x: p.x / l, y: p.y / l };
 }
 
+/** 다각형에서 벽까지 가장 가까운 점과 그 벽 위의 점. */
+function nearestToWall(p: Polygon, room: Room, skip?: string, only?: string): [Point, Point] | null {
+  let best = Infinity;
+  let pair: [Point, Point] | null = null;
+  const use = (w: string) => w !== skip && (!only || only === w);
+  for (const v of p) {
+    const cand: [number, Point][] = [];
+    if (use('left')) cand.push([v.x, { x: 0, y: v.y }]);
+    if (use('top')) cand.push([v.y, { x: v.x, y: 0 }]);
+    if (use('right')) cand.push([room.width - v.x, { x: room.width, y: v.y }]);
+    if (use('bottom')) cand.push([room.depth - v.y, { x: v.x, y: room.depth }]);
+    for (const [d, w] of cand) if (d < best) { best = d; pair = [v, w]; }
+  }
+  return pair;
+}
+
+function involvedKinds(issue: Issue): Set<string> {
+  return new Set((issue.actions ?? []).map(a => a.split(':')[0]!));
+}
+
 export function issueFigure(room: Room, layout: Layout, issue: Issue, c: Criteria = DEFAULT_CRITERIA): IssueFigure {
-  const fig: IssueFigure = { ids: [...issue.ids], dims: [], tips: [] };
-  const parts = issue.key.split(':');
-  let a: Polygon | null = null;
-  let b: Polygon | null = null;
-  let clearanceKind: string | null = null;
-  if (parts[0] === 'tight' && parts.length === 4) {
-    const [, kind, owner, other] = parts as [string, string, string, string];
-    clearanceKind = kind;
-    a = allClearances(room, layout, c).find(cl => cl.kind === kind && cl.ownerId === owner)?.polygon ?? null;
-    b = bodyPolygon(room, layout, other);
-  } else if (parts[0] === 'tight' && parts.length === 2) {
-    const [x, y] = parts[1]!.split('|') as [string, string];
-    a = bodyPolygon(room, layout, x);
-    b = bodyPolygon(room, layout, y);
+  const fig: IssueFigure = { ids: [...issue.ids], shapes: [], overlapping: false, dims: [], tips: [] };
+  if (issue.between) {
+    const [ra, rb] = issue.between as [ShapeRef, ShapeRef];
+    const a = shapeOf(room, layout, ra, c);
+    const b = rb.t === 'wall' ? null : shapeOf(room, layout, rb, c);
+    fig.shapes = [a, b];
+    let pair: [Point, Point] | null = null;
+    if (issue.fit) {
+      // 자리 맞춤: 양옆 이웃 사이(가구가 들어갈 자리의 폭)
+      const f = layout.furniture.find(o => o.id === issue.fit!.id);
+      if (f) {
+        const fp = footprint(f);
+        const X = issue.fit.axis === 'x';
+        const mid = X ? fp.y + fp.h / 2 : fp.x + fp.w / 2;
+        const edge = (ref: ShapeRef, side: 'lo' | 'hi'): number => {
+          const poly = ref.t === 'wall' ? null : shapeOf(room, layout, ref, c);
+          if (!poly) return side === 'lo' ? 0 : X ? room.width : room.depth;
+          const vals = poly.map(v => (X ? v.x : v.y));
+          return side === 'lo' ? Math.max(...vals) : Math.min(...vals);
+        };
+        const lo = edge(ra, 'lo'), hi = edge(rb, 'hi');
+        pair = X ? [{ x: lo, y: mid }, { x: hi, y: mid }] : [{ x: mid, y: lo }, { x: mid, y: hi }];
+        const w = Math.round(hi - lo);
+        fig.gapLine = { from: pair[0], to: pair[1], label: `${w}cm`, offset: X ? { x: 0, y: -1 } : { x: -1, y: 0 } };
+        fig.tips.push('가구가 들어갈 자리는 양옆 끝에서 끝까지 재 주세요');
+        pair = null;
+      }
+    } else if (a && b) {
+      if (signedGap(a, b) > EPS) pair = closestPoints(a, b);
+      else fig.overlapping = true;
+    } else if (a && rb.t === 'wall') {
+      const near = nearestToWall(a, room, rb.skip, rb.side);
+      if (near && Math.hypot(near[0].x - near[1].x, near[0].y - near[1].y) > EPS) pair = near;
+      else fig.overlapping = true;
+    }
+    if (pair) {
+      const [p, q] = pair;
+      const gap = Math.hypot(p.x - q.x, p.y - q.y);
+      const dir = norm({ x: -(q.y - p.y), y: q.x - p.x });
+      fig.gapLine = { from: p, to: q, label: gap < 1 ? '1cm 미만' : `${Math.round(gap)}cm`, offset: dir };
+      fig.tips.push('두 곳 사이는 가장 가까운 지점끼리 재 주세요');
+    }
   }
-  if (a && b) {
-    const [p, q] = closestPoints(a, b);
-    const gap = Math.hypot(p.x - q.x, p.y - q.y);
-    const dir = norm({ x: -(q.y - p.y), y: q.x - p.x });
-    fig.gapLine = { from: p, to: q, label: gap < 1 ? '1cm 미만' : `${Math.round(gap)}cm`, offset: dir };
-    fig.tips.push('두 곳 사이는 가장 가까운 지점끼리 재 주세요');
-  }
+  const kinds = involvedKinds(issue);
 
   for (const id of issue.ids) {
     const f = layout.furniture.find(o => o.id === id);
@@ -85,15 +125,17 @@ export function issueFigure(room: Room, layout: Layout, issue: Issue, c: Criteri
     fig.dims.push(useRight
       ? { from: back1, to: side2, label: `${f.kind === 'bed' ? '길이' : '깊이'} ${D}cm`, offset: rightward }
       : { from: back0, to: side1, label: `${f.kind === 'bed' ? '길이' : '깊이'} ${D}cm`, offset: leftward });
-    if (f.kind === 'wardrobe' && f.doorType !== 'sliding' && clearanceKind === 'wardrobeDoor') {
-      const leaves = W <= c.singleLeafMaxWidth ? 1 : 2;
-      const r = Math.round(W / leaves);
-      fig.dims.push({ from: toWorld(f, 0, D), to: toWorld(f, W / leaves, D), label: `문짝 폭 ${r}cm`, offset: norm({ x: side1.x - back0.x, y: side1.y - back0.y }) });
+    if (f.kind === 'wardrobe' && f.doorType !== 'sliding' && kinds.has('wardrobeDoor')) {
+      const leaf = leafLayout(f, c)[0]!;
+      const r = Math.round(leaf.u1 - leaf.u0);
+      fig.dims.push({ from: toWorld(f, leaf.u0, D), to: toWorld(f, leaf.u1, D), label: `문짝 폭 ${r}cm`, offset: norm({ x: side1.x - back0.x, y: side1.y - back0.y }) });
       fig.tips.push(`${furnitureName(f)} 문짝 폭은 문 한 짝의 가로 길이예요`);
     }
     if (f.kind === 'bed') fig.tips.push('침대는 매트리스가 아니라 프레임 바깥쪽 끝에서 끝까지 재 주세요');
     if (f.kind === 'desk') fig.tips.push('책상 깊이는 상판 앞 끝에서 뒤 끝까지 재 주세요');
+    if (f.kind === 'desk' && kinds.has('chair')) fig.tips.push('의자는 앉을 때처럼 뺀 채로, 등받이 뒤 끝까지 재 주세요');
   }
+  if (issue.ask) fig.tips.unshift(`가장 도움이 되는 한 곳: ${issue.ask.label}`);
   if (issue.ids.some(id => room.doors.some(d => d.id === id))) fig.tips.push('방문 폭은 문짝 가로 길이를 재 주세요');
   fig.tips = [...new Set(fig.tips)];
   return fig;

@@ -2,7 +2,7 @@ import { SlidersHorizontal, X, ArrowLeft } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
-  DEFAULT_CRITERIA, analyzePassage, footprint, pointRectDistance, wallPoint,
+  DEFAULT_CRITERIA, analyzePassage, doorOpening, footprint, pointRectDistance, wallPoint,
   type Layout, type NarrowSpot, type Point, type Rect, type Room,
 } from '@noahbom/engine';
 import { ApiError, errorText } from '../lib/api';
@@ -34,7 +34,7 @@ function narrowSpots(room: Room, layout: Layout): NarrowSpot[] {
   if (!layout.furniture.length) return [];
   const p = analyzePassage(room, layout, DEFAULT_CRITERIA, { detail: true });
   return p.perFurniture
-    .filter(x => x.width !== null && x.width < DEFAULT_CRITERIA.passageWidth && x.narrow)
+    .filter(x => x.status !== 'ok' && x.narrow)
     .map(x => x.narrow!)
     .filter((n, i, arr) => arr.findIndex(o => Math.hypot(o.at.x - n.at.x, o.at.y - n.at.y) < 15) === i);
 }
@@ -113,7 +113,7 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
   const [eye, setEye] = useState(160);
   const [locked, setLocked] = useState(false);
   const [started, setStarted] = useState(false);
-  const [looking, setLooking] = useState<string | null>(null);
+  const [looking, setLooking] = useState<{ label: string; id: string | null } | null>(null);
   const [nearDoor, setNearDoor] = useState<number | null>(null);
   const [glError, setGlError] = useState(false);
   const touch = useMemo(() => window.matchMedia?.('(pointer: coarse)').matches ?? false, []);
@@ -125,8 +125,17 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
   ], [layout, room]);
   const narrow = useMemo(() => narrowSpots(room, layout), [room, layout]);
 
-  const live = useRef({ obstacles, eye, walkSpeed: prefs.walkSpeed, joy: { x: 0, y: 0 } });
+  const [note, setNote] = useState<{ text: string; n: number } | null>(null);
+  const say = (text: string) => setNote(x => ({ text, n: (x?.n ?? 0) + 1 }));
+  useEffect(() => {
+    if (!note) return;
+    const h = setTimeout(() => setNote(null), 3200);
+    return () => clearTimeout(h);
+  }, [note]);
+  const live = useRef({ obstacles, eye, walkSpeed: prefs.walkSpeed, joy: { x: 0, y: 0 }, layout, say });
   live.current.obstacles = obstacles;
+  live.current.layout = layout;
+  live.current.say = say;
   live.current.eye = eye;
   live.current.walkSpeed = prefs.walkSpeed;
 
@@ -171,8 +180,8 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
 
     // 첫 방문 안쪽에서 방 가운데를 보며 시작
     const door = room.doors[0];
-    let pos: Point = door ? wallPoint(room, door.wall, door.offset + door.length / 2, 55) : { x: W / 2, y: D - 60 };
-    pos = freeSpot(pos);
+    const entrance: Point = door ? wallPoint(room, door.wall, door.offset + door.length / 2, 55) : { x: W / 2, y: D - 60 };
+    let pos: Point = freeSpot(entrance);
     let yaw = Math.atan2(-(W / 2 - pos.x), -(D / 2 - pos.y));
     let pitch = -0.08;
     let walked = 0;
@@ -209,8 +218,17 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
     const toggleDoor = (i: number) => {
       const r = walk.doors[i];
       if (!r) return;
-      r.target = r.target ? 0 : 1;
-      track('walk_door', { open: !!r.target });
+      if (r.target) { r.target = 0; track('walk_door', { open: false }); return; }
+      // 평면의 문 누르기와 같은 함수로 열리는 각도를 정한다(기획서 4-4).
+      if (r.door.swing === 'in') {
+        const o = doorOpening(room, live.current.layout, `roomDoor:${r.door.id}`, {}, DEFAULT_CRITERIA);
+        r.target = Math.max(0.02, o.angle / 90);
+        if (o.angle < 90) live.current.say(o.message);
+        track('walk_door', { open: true, angle: o.angle });
+      } else {
+        r.target = 1;
+        track('walk_door', { open: true, angle: 90 });
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (isField(e.target)) return;
@@ -304,13 +322,13 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
       if (++frame % 6 === 0) {
         raycaster.setFromCamera(center, camera);
         const hit = raycaster.intersectObjects(walk.furniture.children, true)[0];
-        let label: string | null = null;
+        let label: string | null = null, lookId: string | null = null;
         if (hit && hit.distance < 6) {
           let o: THREE.Object3D | null = hit.object;
           while (o && !o.userData.label) o = o.parent;
-          if (o) label = `${o.userData.label as string} · ${hit.distance.toFixed(1)}m 앞`;
+          if (o) { label = `${o.userData.label as string} · ${hit.distance.toFixed(1)}m 앞`; lookId = (o.userData.id as string | undefined) ?? null; }
         }
-        if (label !== lastLook) { lastLook = label; setLooking(label); }
+        if (label !== lastLook) { lastLook = label; setLooking(label ? { label, id: lookId } : null); }
         const nd = nearestDoor();
         if (nd !== lastDoor) { lastDoor = nd; setNearDoor(nd); }
       }
@@ -318,7 +336,16 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
     raf = requestAnimationFrame(loop);
 
     engine.current = {
-      setLayout: (l, f) => { walk.setLayout(l, f); pos = freeSpot(pos); },
+      setLayout: (l, f) => {
+        walk.setLayout(l, f);
+        // 바뀐 방에서 서 있던 자리가 막히면 입구로 옮기고 알린다(기획서 10-3).
+        if (blocked(pos.x, pos.y)) { pos = freeSpot(entrance); live.current.say('서 있던 자리에 가구가 있어 입구로 옮겼어요'); }
+        // 이미 연 방문은 바뀐 방 기준으로 다시 연다.
+        for (const r of walk.doors) {
+          if (!r.target || r.door.swing !== 'in') continue;
+          r.target = Math.max(0.02, doorOpening(room, l, `roomDoor:${r.door.id}`, {}, DEFAULT_CRITERIA).angle / 90);
+        }
+      },
       setNarrow: n => walk.setNarrow(n),
       toggleDoor,
       setFov: fov => { fovSetting = fov; applyFov(); },
@@ -420,7 +447,15 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
       )}
       {started && !locked && !touch && <p className="walk-hint">화면을 누르면 마우스로 둘러봐요 · 끌어서 돌려 볼 수도 있어요</p>}
       {locked && <div className="walk-cross" aria-hidden />}
-      {looking && started && <div className="walk-look" role="status">{looking}</div>}
+      {looking && started && (
+        <div className="walk-look" role="status">
+          {looking.label}
+          {looking.id && source === 'room' && (
+            <Link className="link" to={`${data.back}?select=${encodeURIComponent(looking.id)}`} onClick={() => track('walk_to_plan')}> · 평면에서 보기</Link>
+          )}
+        </div>
+      )}
+      {note && <div className="toast" key={note.n} role="status">{note.text}</div>}
       {nearDoor !== null && started && (
         <button className="btn walk-door" type="button" onClick={() => engine.current?.toggleDoor(nearDoor)}>{touch ? '문 열기·닫기' : 'E · 문 열기·닫기'}</button>
       )}
