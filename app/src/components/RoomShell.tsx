@@ -1,5 +1,5 @@
 import { wallFrame, wallPoint, type Room, type RoomDoor } from '@noahbom/engine';
-import { WALL, spanBand, spanInner } from '../geom';
+import { WALL, spanBand } from '../geom';
 
 /** 방 껍데기: 두툼한 벽, 나무 바닥, 창문, 방문, 못 쓰는 벽. */
 export function RoomDefs() {
@@ -60,8 +60,8 @@ export function RoomOpenings({ room }: { room: Room }) {
   return (
     <g className="room-openings">
       {(room.blockedWalls ?? []).map((b, i) => {
-        const r = spanInner(room, b, 6);
-        return <rect key={`b${i}`} x={r.x} y={r.y} width={r.w} height={r.h} fill="url(#hatch)" opacity="0.85" />;
+        const r = spanBand(room, b);
+        return <rect key={`b${i}`} x={r.x} y={r.y} width={r.w} height={r.h} fill="url(#hatch)" opacity="0.85"><title>{b.name || '비울 곳'}</title></rect>;
       })}
       {(room.windows ?? []).map((w, i) => {
         const r = spanBand(room, w);
@@ -76,6 +76,17 @@ export function RoomOpenings({ room }: { room: Room }) {
         );
       })}
       {room.doors.map(d => <DoorMark key={d.id} room={room} door={d} />)}
+      {room.outlets?.map((o, i) => {
+        const r = spanBand(room, o);
+        const width = Math.max(16, o.length);
+        const angle = o.wall === 'left' || o.wall === 'right' ? 90 : 0;
+        return <g key={i} className="outlet-mark" transform={`translate(${r.x+r.w/2} ${r.y+r.h/2}) rotate(${angle})`}>
+          <title>{`콘센트 ${i+1} · 높이 ${o.height}cm`}</title>
+          <rect x={-width/2} y={-7} width={width} height={14} rx={4} fill="#fff2ba" stroke="#955523" strokeWidth={1.7}/>
+          <circle cx={-3} cy={0} r={1.7} fill="#643914"/>
+          <circle cx={3} cy={0} r={1.7} fill="#643914"/>
+        </g>;
+      })}
     </g>
   );
 }

@@ -1,4 +1,9 @@
-import { ArrowLeft, ChevronDown, ChevronUp, Undo2, Redo2, Sofa, ChartNoAxesColumn, Sparkles, Bookmark, Box, X, RotateCw, LockKeyhole, LockKeyholeOpen, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, CircleHelp, ArrowLeft, ChevronDown, ChevronUp, Undo2, Redo2, Sofa, ChartNoAxesColumn, Sparkles, Bookmark, Box, X, RotateCw, LockKeyhole, LockKeyholeOpen, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { getPrefs, setPrefs } from '../lib/prefs';
+import { NoaTutorial, type GuideStep } from './NoaTutorial';
+import { FurnitureMotion } from './FurnitureMotion';
+import { useTabSlide } from './useTabSlide';
+import { FurnitureTray } from './FurnitureTray';
 import { ObjectArt } from './StudioArt';
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import {
@@ -11,7 +16,8 @@ import { track } from '../lib/events';
 import { useLocation } from '../lib/router';
 import { play } from '../lib/sound';
 import { findSpot, roomViewBox, svgPoint } from '../geom';
-import { KIND_LABEL, PRESETS, nextName, presetName, type Preset } from '../presets';
+import { TONES } from '../furnitureDesign';
+import { type Category, KIND_LABEL, PRESETS, nextName, presetName, type Preset } from '../presets';
 import { AlternativesDialog } from './AlternativesDialog';
 import { FurnitureShape, type Pose, type ShapeState } from './FurnitureShape';
 import { IssueList } from './IssueList';
@@ -27,6 +33,7 @@ interface Props {
   mode: 'setup' | 'edit';
   session: LayoutSession;
   onChange: () => void;
+  onWalls: () => void;
   onFinishSetup?: () => void;
   onBackToRoom?: () => void;
   onHome: () => void;
@@ -122,7 +129,7 @@ function sameSpot(a: Furniture, b: Furniture): boolean {
   return a.x === b.x && a.y === b.y && a.rotation === b.rotation && a.width === b.width && a.depth === b.depth;
 }
 
-export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, onHome, title, status, onFinish, onWalk, onTitle }: Props) {
+export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBackToRoom, onHome, title, status, onFinish, onWalk, onTitle }: Props) {
   const room = session.room;
   const [rev, bump] = useReducer((x: number) => x + 1, 0);
   const [view, setView] = useState<'working' | 'original'>('working');
@@ -132,6 +139,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
     const id = loc.query.get('select');
     return id && session.working.furniture.some(f => f.id === id) ? id : null;
   });
+  const [tour, setTour] = useState<GuideStep | null>(() => !getPrefs().editorTourSeen && !selected ? 'catalog' : null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [fx, setFx] = useState<Record<string, Fx>>({});
   /** 눌러 보기: 의자를 빼 둔 책상, 열어 둔 옷장·방문(연 순서), 밀어 연 슬라이딩 옷장. */
@@ -149,10 +157,12 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   const [back, setBack] = useState<Record<string, { dx: number; dy: number }>>({});
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
   const [compareTo, setCompareTo] = useState('original');
-  const [showFloor, setShowFloor] = useState(() => window.matchMedia('(min-width: 901px)').matches);
+  const [showFloor, setShowFloor] = useState(false);
+  const [pickup, setPickup] = useState<{ kind: FurnitureKind; x: number; y: number; target: Furniture | null; valid: boolean } | null>(null);
   const [drawer, setDrawer] = useState<'items' | 'sizes' | 'analysis' | 'saved'>('items');
   const [expanded, setExpanded] = useState(false);
   const sheet = useRef<HTMLElement>(null);
+  const [category, setCategory] = useState<Category>('기본');
   const [kindTab, setKindTab] = useState<FurnitureKind>('bed');
   const [saveName, setSaveName] = useState('');
   /** 방향 버튼 한 번에 옮길 거리(cm). */
@@ -165,10 +175,10 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   const readOnly = view === 'original';
   const say = (text: string) => setToast(t => ({ text, n: (t?.n ?? 0) + 1 }));
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || tour) return;
     const h = setTimeout(() => setToast(null), 2600);
     return () => clearTimeout(h);
-  }, [toast]);
+  }, [toast, tour]);
 
   const playFx = (id: string, kind: Fx) => {
     setFx(m => ({ ...m, [id]: kind }));
@@ -406,22 +416,31 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   const undo = () => { if (session.undo()) { bump(); onChange(); track('undo'); } };
   const redo = () => { if (session.redo()) { bump(); onChange(); track('redo'); } };
 
-  const addPreset = (kind: FurnitureKind, p: Preset) => {
+  const makeFurniture = (kind: FurnitureKind, p: Preset): Furniture => {
     const name = nextName(kind, working.furniture) ?? (kind === 'wardrobe' && p.doorType === 'sliding' ? '슬라이딩 옷장' : undefined);
-    const f: Furniture = {
+    return {
       id: `${kind}-${Date.now().toString(36)}`, kind, width: p.width, depth: p.depth, x: 0, y: 0, rotation: 0,
       ...(name ? { name } : {}), ...(p.doorType ? { doorType: p.doorType } : {}), owned: mode === 'setup',
     };
-    const spot = findSpot(room, working, f);
+  };
+
+  const addPreset = (kind: FurnitureKind, p: Preset, target?: Furniture) => {
+    const f = target ?? makeFurniture(kind, p);
+    const spot = target ?? findSpot(room, working, f);
     if (!spot) { say(`${withJosa(presetName(kind, p), '을/를')} 놓을 빈자리가 없어요`); play('nope'); return; }
     const r = commit({ type: 'add', furniture: { ...f, ...spot } });
-    if (r.ok) { setSelected(f.id); playFx(f.id, 'land'); play('drop'); track('add', { kind, preset: p.label, mode }); }
+    if (r.ok) {
+      openDrawer('items');
+      if (!target) setSelected(f.id);
+      if (tour === 'place') setTour('analysis');
+      playFx(f.id, 'land-ok'); play('drop'); track('add', { kind, preset: p.label, mode });
+    }
   };
 
   // 키보드: R 돌리기, 화살표 1cm(Shift 10cm), Delete 빼기, ⌘Z/⌘⇧Z
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.body.classList.contains('has-modal')) return;
+      if (tour || document.body.classList.contains('has-modal')) return;
       const t = e.target as HTMLElement;
       if (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') return;
       const mod = e.metaKey || e.ctrlKey;
@@ -441,9 +460,30 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const dragFromTray = (kind: FurnitureKind, x: number, y: number, drop: boolean) => {
+    const svg = svgRef.current;
+    if (!svg || readOnly || preview) { setPickup(null); return; }
+    const p = svgPoint(svg, x, y);
+    const preset = PRESETS[kind][0]!;
+    let target: Furniture | null = null;
+    if (p.x >= 0 && p.x <= room.width && p.y >= 0 && p.y <= room.depth) {
+      target = makeFurniture(kind, preset);
+      const spot = snapToWalls(room, { ...target, x: p.x - preset.width / 2, y: p.y - preset.depth / 2 }, 8);
+      target.x = Math.round(spot.x);
+      target.y = Math.round(spot.y);
+    }
+    const valid = !!target && checkPlacement(room, working, target).ok;
+    if (!drop) { setPickup({ kind, x, y, target, valid }); return; }
+    setPickup(null);
+    if (!target) return;
+    if (valid) addPreset(kind, preset, target);
+    else { play('nope'); say('여긴 자리가 부족해요. 빈 곳에 놓아 주세요.'); }
+  };
+
   const onFurnitureDown = (e: React.PointerEvent, f: Furniture) => {
     e.stopPropagation();
-    setSelected(f.id);
+    if (tour) return;
+    if (!readOnly && !preview) setSelected(f.id);
     if (readOnly) { say('원래 방은 바꿀 수 없어요. 바꿔본 방에서 옮겨 보세요'); return; }
     if (preview) { say('미리보기 중이에요. ‘이렇게 옮기기’나 ‘미리보기 끄기’를 눌러 주세요'); return; }
     if (f.locked) { playFx(f.id, 'shake'); say(REASON.locked!); play('nope'); return; }
@@ -478,7 +518,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
     const f = working.furniture.find(o => o.id === d.id);
     if (!f) return;
     if (!d.moved) {
-      if (f.kind !== 'bed') poke(f.id);
+      if (f.kind === 'desk' || f.kind === 'wardrobe') poke(f.id);
       return;
     }
     const ms = Math.round(performance.now() - d.startedAt);
@@ -510,7 +550,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
 
   const stateOf = (f: Furniture): ShapeState => {
     if (drag?.id === f.id && drag.moved) return dragInvalid ? 'collision' : byId.get(f.id) ?? 'ok';
-    return byId.get(f.id) ?? 'normal';
+    return analyzing || selected === f.id ? byId.get(f.id) ?? 'normal' : 'normal';
   };
 
   const ghosts = mode === 'edit' && !readOnly
@@ -528,15 +568,43 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   const chipText = evaluation.issues.length
     ? [heavy && `불편 ${heavy}곳`, mid && `주의 ${mid}곳`, counts.uncertain && `확인 필요 ${counts.uncertain}곳`].filter(Boolean).join(' · ')
     : '불편한 곳이 없어요';
-  const mood: Mood = drag?.moved ? 'push' : cheer ? 'wipe' : poked ? 'stepback' : preview ? 'compare' : 'idle';
+  const mood: Mood = pickup || drag?.moved ? 'push' : cheer ? 'wipe' : poked ? 'stepback' : preview ? 'compare' : 'idle';
   const emptyOriginal = session.original.furniture.length === 0;
 
   const active = readOnly ? 'analysis' : sel ? 'selected' : drawer;
+  const dock = useTabSlide<HTMLElement>(active);
+  const viewTabs = useTabSlide<HTMLDivElement>(view);
+  const analyzing = active === 'analysis' || !!preview;
+  const feedback = pickup
+    ? !pickup.target ? '방 안으로 끌어 주세요' : pickup.valid ? '여기에 놓을까요?' : '다른 자리를 찾아볼까요?'
+    : issues[0]?.message ?? (shown.furniture.length ? '불편한 곳이 없어요!' : '가구를 끌어다 놓아 보세요!');
   useEffect(() => { if (sheet.current) sheet.current.scrollTop = 0; }, [active, sel?.id]);
   const openDrawer = (target: typeof drawer) => {
     setSelected(null);
+    if (target !== 'analysis') closeMoves();
     setDrawer(target);
     setExpanded(false);
+  };
+  const guideItem = tour === 'item' ? working.furniture.find(f => f.kind === 'desk' && !f.locked)
+    ?? working.furniture.find(f => f.kind === 'wardrobe' && !f.locked)
+    ?? working.furniture.find(f => !f.locked) : undefined;
+  const endTour = () => {
+    setTour(null);
+    setPrefs({ editorTourSeen: true });
+    setToast(null);
+  };
+  const guideTap = (f: Furniture) => {
+    setSelected(f.id);
+    if (f.kind === 'desk' || f.kind === 'wardrobe') poke(f.id);
+    setTour('analysis');
+  };
+  const chooseKind = (kind: FurnitureKind) => {
+    setKindTab(kind);
+    openDrawer('sizes');
+    if (tour !== 'catalog') return;
+    if (working.furniture.some(f => !f.locked)) setTour('item');
+    else if (!working.furniture.length && findSpot(room, working, makeFurniture('desk', PRESETS.desk[0]!))) setTour('place');
+    else setTour('back');
   };
   const alternatives = () => { setAlt(true); track('alternatives_open'); };
 
@@ -545,7 +613,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
   };
 
   return (
-    <div className="screen studio" data-mode={mode} data-expanded={expanded && active !== 'items'}>
+    <div className="screen studio" data-mode={mode} data-guiding={tour ? true : undefined} data-expanded={expanded && active !== 'items'}>
       <header className="topbar">
         <div className="topbar-left">
           <button className="brand-btn" type="button" onClick={onHome} aria-label="내 방으로"><ArrowLeft className="phone" size={22}/><span className="wide-only">놓아봄</span></button>
@@ -554,7 +622,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
             : <span className="room-title" title={title}>{title}</span>)}
         </div>
         {mode === 'edit' ? (
-          <div className="seg view-toggle" role="group" aria-label="보기 전환">
+          <div ref={viewTabs} className="seg view-toggle tab-slide" role="group" aria-label="보기 전환">
             <button type="button" aria-pressed={view === 'original'} onClick={() => { openDrawer('items'); setView('original'); setDrag(null); track('view', { to: 'original' }); }}>{emptyOriginal ? '빈방' : '원래 방'}</button>
             <button type="button" aria-pressed={view === 'working'} onClick={() => { openDrawer('items'); setView('working'); track('view', { to: 'working' }); }}>바꿔본 방</button>
           </div>
@@ -563,10 +631,14 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
         )}
         <div className="row tight">
           {status}
+          <button className="btn icon ghost" type="button" onClick={() => {
+            setView('working'); openDrawer('items'); setToast(null); setCategory('기본'); setTour('catalog');
+          }}
+            title="가구 배치 안내" aria-label="가구 배치 튜토리얼"><CircleHelp size={20}/></button>
           <button className="btn icon" type="button" onClick={undo} disabled={!session.canUndo || readOnly} title="되돌리기 (⌘Z)" aria-label="되돌리기"><Undo2 size={19}/></button>
           <button className="btn icon" type="button" onClick={redo} disabled={!session.canRedo || readOnly} title="다시 하기 (⌘⇧Z)" aria-label="다시 하기"><Redo2 size={19}/></button>
-          {mode === 'edit' && onFinish && !readOnly && <button className="btn primary phone" onClick={onFinish}>완료</button>}
-          {mode === 'setup' && <button className="btn primary phone" onClick={onFinishSetup} disabled={!working.furniture.length}>다음</button>}
+          {mode === 'edit' && onFinish && !readOnly && <button className="btn primary" onClick={onFinish}>완료</button>}
+          {mode === 'setup' && <button className="btn primary" onClick={onFinishSetup} disabled={!working.furniture.length}>다음</button>}
         </div>
       </header>
 
@@ -577,7 +649,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
             {!readOnly && preview && <span className="preview-badge">미리보기 · {preview.label}</span>}
             <svg ref={svgRef} viewBox={roomViewBox(room)} className="room-svg"
               onPointerDown={() => { setSelected(null); setExpanded(false); }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}
-              role="img" aria-label="살짝 기울인 탑뷰로 그린 방. 가구를 끌어 옮길 수 있어요.">
+              role={tour === 'item' ? 'group' : 'img'} aria-label="살짝 기울인 탑뷰로 그린 방. 가구를 끌어 옮길 수 있어요.">
               <RoomDefs />
               <RoomFloor room={room} />
               {showFloor && ff.w > 0 && (
@@ -587,7 +659,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
                 </g>
               )}
               <RoomOpenings room={room} />
-              {ghosts.filter(g => !preview || g.id !== preview.id).map(g => {
+              {analyzing && ghosts.filter(g => !preview || g.id !== preview.id).map(g => {
                 const r = footprint(g);
                 return <rect key={`g-${g.id}`} className="ghost" x={r.x} y={r.y} width={r.w} height={r.h} rx={5} pointerEvents="none" />;
               })}
@@ -601,6 +673,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
                 {clearances.map((cl, i) => {
                   const v = byAction.get(cl.action);
                   const focus = cl.ownerId === selected || cl.ownerId === drag?.id;
+                  if (!analyzing && !focus) return null;
                   return <polygon key={i} points={cl.polygon.map(p => `${p.x},${p.y}`).join(' ')}
                     className={`zone ${v ? `v-${v}` : ''} ${focus ? 'focus' : ''} ${cl.kind}`} />;
                 })}
@@ -623,31 +696,41 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
                 .sort((a, b) => (a.id === drag?.id ? 1 : b.id === drag?.id ? -1 : footprint(a).y + footprint(a).h - footprint(b).y - footprint(b).h))
                 .map(f => {
                   const r = footprint(f);
+                  const guided = guideItem?.id === f.id;
                   const held = drag?.id === f.id;
                   const t = tok?.id === f.id ? tok : null;
                   const ret = fx[f.id] === 'return' ? back[f.id] : undefined;
                   return (
-                    <g key={f.id} className={`furn ${held ? 'held' : ''} ${fx[f.id] ?? ''} ${f.locked ? 'locked' : ''}`}
-                      style={ret ? { ['--dx' as string]: `${ret.dx}px`, ['--dy' as string]: `${ret.dy}px` } : undefined}
-                      onPointerDown={e => onFurnitureDown(e, f)}>
-                      <rect className="shadow" x={r.x + 1.5} y={r.y + 3} width={r.w} height={r.h} rx={8} />
-                      <g className="lift">
-                        <g key={t ? `tok-${t.n}` : 'still'} className={`bump ${t ? `tok-${t.side}` : ''}`}>
-                          <FurnitureShape f={f} state={stateOf(f)} selected={selected === f.id} {...(poseOf(f) ? { pose: poseOf(f)! } : {})} />
+                    <FurnitureMotion key={f.id} item={f} direct={!!tour || held || bounce?.id === f.id || !!ret}>
+                      <g className={`furn ${held ? 'held' : ''} ${fx[f.id] ?? ''} ${f.locked ? 'locked' : ''}`}
+                        style={ret ? { ['--dx' as string]: `${ret.dx}px`, ['--dy' as string]: `${ret.dy}px` } : undefined}
+                        onPointerDown={e => onFurnitureDown(e, f)}
+                        {...(guided ? {
+                          'data-guide-target': true, role: 'button', tabIndex: 0, 'aria-label': furnitureName(f),
+                          onClick: () => guideTap(f),
+                          onKeyDown: (e: React.KeyboardEvent) => {
+                            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); guideTap(f); }
+                          },
+                        } : {})}>
+                        <rect className="shadow" x={r.x + 1.5} y={r.y + 3} width={r.w} height={r.h} rx={8} />
+                        <g className="lift">
+                          <g key={t ? `tok-${t.n}` : 'still'} className={`bump ${t ? `tok-${t.side}` : ''}`}>
+                            <FurnitureShape f={f} state={stateOf(f)} selected={selected === f.id} {...(poseOf(f) ? { pose: poseOf(f)! } : {})} />
+                          </g>
                         </g>
+                        {t && <TokMark key={`m-${t.n}`} f={f} side={t.side} />}
+                        {fx[f.id] === 'land-ok' && (
+                          <g className="sparkle" transform={`translate(${r.x + r.w / 2} ${r.y + r.h / 2})`}>
+                            {[0, 60, 120, 180, 240, 300].map(a => (
+                              <path key={a} d="M0 -4L1.1 -1.1L4 0L1.1 1.1L0 4L-1.1 1.1L-4 0L-1.1 -1.1Z" style={{ ['--a' as string]: `${a}deg` }} />
+                            ))}
+                          </g>
+                        )}
                       </g>
-                      {t && <TokMark key={`m-${t.n}`} f={f} side={t.side} />}
-                      {fx[f.id] === 'land-ok' && (
-                        <g className="sparkle" transform={`translate(${r.x + r.w / 2} ${r.y + r.h / 2})`}>
-                          {[0, 60, 120, 180, 240, 300].map(a => (
-                            <path key={a} d="M0 -4L1.1 -1.1L4 0L1.1 1.1L0 4L-1.1 1.1L-4 0L-1.1 -1.1Z" style={{ ['--a' as string]: `${a}deg` }} />
-                          ))}
-                        </g>
-                      )}
-                    </g>
+                    </FurnitureMotion>
                   );
                 })}
-              {narrow.map((n, i) => (
+              {analyzing && narrow.map((n, i) => (
                 <g key={`n${i}`} className="narrow-mark" pointerEvents="none">
                   <line x1={n.from.x} y1={n.from.y} x2={n.to.x} y2={n.to.y} />
                   <circle cx={n.from.x} cy={n.from.y} r={2.6} />
@@ -670,25 +753,19 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
               {dragged && drag?.moved && dragInvalid && (
                 <text x={footprint(dragged).x + footprint(dragged).w / 2} y={footprint(dragged).y - 8} textAnchor="middle" className="drag-tip">여기엔 놓을 수 없어요</text>
               )}
+              {pickup?.target && <g pointerEvents="none" opacity=".82">
+                <FurnitureShape f={pickup.target} state={pickup.valid ? 'ok' : 'collision'} selected={false}/>
+              </g>}
             </svg>
-            <div className="wide-only"><Mascot mood={mood} /></div>
           </div>
-          <button className="phone feedback" onClick={() => openDrawer('analysis')}>
+          <button className="feedback" onClick={() => openDrawer('analysis')}>
             <Mascot mood={mood} />
             <span>
-              <b className={heavy ? 'alert-text' : ''}>{issues[0]?.message ?? (shown.furniture.length ? '불편한 곳이 없어요!' : '아래에서 가구를 골라 보세요.')}</b>
+              <b key={drag || pickup ? 'moving' : feedback} className={!pickup && heavy ? 'alert-text' : ''}>{feedback}</b>
               <small>{room.width} × {room.depth} cm · 통로 {passageText(evaluation)}</small>
             </span>
             <ChevronRight size={18}/>
           </button>
-          <div className="statusbar wide-only">
-            <span className={`chip ${chipTone}`}>
-              <span className="dot" />{chipText}
-            </span>
-            <span className="muted">통로 {passageText(evaluation)}</span>
-            <label className="check"><input type="checkbox" checked={showFloor} onChange={e => setShowFloor(e.target.checked)} />빈 바닥 보기</label>
-            <span className="muted keys">끌어서 옮기기 · R 돌리기 · 화살표 1cm(Shift 10cm) · 누르면 의자·문 동작</span>
-          </div>
         </section>
 
         <aside className="panel" ref={sheet} data-active={active} aria-label="편집 도구">
@@ -697,45 +774,37 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
             onClick={() => { setExpanded(v => !v); if (sheet.current) sheet.current.scrollTop = 0; }}>
             {expanded ? <ChevronDown size={19}/> : <ChevronUp size={19}/>}{active === 'selected' && (expanded ? '접기' : '상세 설정')}
           </button>}
-          <div className="phone catalog">
-            <div className="item-head"><b>{mode === 'setup' ? '가진 가구 놓기' : '가구 추가'}</b><small>종류를 고르면 크기를 볼 수 있어요</small></div>
-            <div className="tiles">
-              {(['bed','desk','wardrobe'] as const).map(k =>
-                <button key={k} onClick={() => { setKindTab(k); openDrawer('sizes'); }}>
-                  <ObjectArt kind={k}/>{KIND_LABEL[k]}
-                </button>)}
-            </div>
-
-          </div>
-          {mode === 'setup' && (
-            <div className="group wide-only">
-              <h2>가진 가구를 지금 자리에 놓아 주세요</h2>
-              <p className="help">대략이면 충분해요. 빠듯한 곳이 나오면 그 치수만 다시 재 보라고 알려 드려요. 지금 방의 불편한 배치도 그대로 놓아 주세요.</p>
-            </div>
-          )}
-
-          {mode === 'edit' && !readOnly && (
-            <div className="group actions wide-only">
-              <div className="row">
-                <button className="btn" type="button" onClick={alternatives}>다른 배치도 보기</button>
-                {onWalk && <button className="btn" type="button" onClick={onWalk}>들어가 보기</button>}
-                {onFinish && <button className="btn primary" type="button" onClick={onFinish}>마무리</button>}
-              </div>
-            </div>
-          )}
+          {active === 'items' && <FurnitureTray onWalls={onWalls} category={category} onCategory={setCategory} guiding={tour === 'catalog'} onDrag={dragFromTray} onCancel={() => setPickup(null)}
+            onChoose={chooseKind} />}
 
           {sel && !readOnly && (
-            <div className="group card chosen">
+            <div key={sel.id} className="group card chosen">
               <div className="item-head">
                 <b>{furnitureName(sel)}</b>
                 <span className="muted">{sel.width}×{sel.depth}cm{sel.kind === 'wardrobe' ? (sel.doorType === 'sliding' ? ' · 슬라이딩' : ' · 여닫이') : ''}</span>
-                <button className="phone close-tool" aria-label="선택 해제" onClick={() => openDrawer('items')}><X size={18}/></button>
+                <button className="close-tool" aria-label="선택 해제" onClick={() => openDrawer('items')}><X size={18}/></button>
               </div>
               <div className="row selection-actions">
                 <button className="btn" type="button" onClick={() => rotate(sel)} disabled={sel.locked}><RotateCw size={16}/>돌리기</button>
                 <button className="btn" type="button" onClick={() => { commit({ type: 'setLock', id: sel.id, locked: !sel.locked }); track('lock', { on: !sel.locked }); }}>{sel.locked ? <LockKeyholeOpen size={16}/> : <LockKeyhole size={16}/>}{sel.locked ? '잠금 풀기' : '잠그기'}</button>
                 <button className="btn" type="button" onClick={() => { if (commit({ type: 'remove', id: sel.id }, sel.id).ok) { setSelected(null); track('remove'); } }} disabled={sel.locked}><Trash2 size={16}/>빼기</button>
               </div>
+              <div className="tone-picker" role="group" aria-label="가구 색상">
+                <span>{sel.tone ? TONES[sel.tone].name : '기본색'}</span>
+                {([undefined, ...Object.keys(TONES)] as Furniture['tone'][]).map(tone => {
+                  const name = tone ? TONES[tone].name : '기본색';
+                  const colors = tone && TONES[tone];
+                  return <button type="button" key={name} aria-label={name} title={name} aria-pressed={sel.tone === tone}
+                    onClick={() => { if (sel.tone !== tone) commit({ type: 'setTone', id: sel.id, tone }); }}>
+                    <span style={colors ? { background: `linear-gradient(135deg,${colors.fabric} 50%,${colors.wood} 50%)` } : undefined}>
+                      {sel.tone === tone && <Check size={15} strokeWidth={3}/>}
+                    </span>
+                  </button>;
+                })}
+              </div>
+              <button className="detail-toggle wide-only" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                크기와 위치 조정 {expanded ? <ChevronUp size={17}/> : <ChevronDown size={17}/>}
+              </button>
               <div className="nudge" role="group" aria-label="방향 버튼으로 옮기기">
                 <div className="seg small" role="group" aria-label="한 번에 옮길 거리">
                   {[1, 10].map(n => <button key={n} type="button" aria-pressed={step === n} onClick={() => setStep(n)}>{n}cm</button>)}
@@ -795,7 +864,8 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
           )}
 
           <div className="group analysis">
-            <label className="check phone"><input type="checkbox" checked={showFloor} onChange={e => setShowFloor(e.target.checked)} />빈 바닥 보기</label>
+            <span className={`chip ${chipTone}`}>{chipText}</span>
+            <label className="check"><input type="checkbox" checked={showFloor} onChange={e => setShowFloor(e.target.checked)} />빈 바닥 보기</label>
             <span className="label">{readOnly ? `${emptyOriginal ? '빈방' : '원래 방'}의 불편` : preview ? '옮기면 이렇게 돼요' : '불편한 곳'}</span>
             {evaluation.issues.length === 0 && <p className="help">지금은 불편한 곳이 없어요.</p>}
             <IssueList issues={issues} checks={evaluation.checks} prefix={prefix} readOnly={readOnly || !!preview}
@@ -830,16 +900,13 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
 
           {!readOnly && (
             <div className="group sizes">
-              <button className="phone back-tool" onClick={() => openDrawer('items')}><ChevronLeft size={18}/>{KIND_LABEL[kindTab]} 크기 선택</button>
-              <span className="label wide-only">{mode === 'setup' ? '가진 가구 꺼내기' : '가구 하나 더 꺼내 보기'}</span>
-              <div className="seg small">
-                {(['bed', 'desk', 'wardrobe'] as FurnitureKind[]).map(k => (
-                  <button key={k} type="button" aria-pressed={kindTab === k} onClick={() => setKindTab(k)}>{KIND_LABEL[k]}</button>
-                ))}
-              </div>
+              <button className="back-tool" data-guide-target={tour === 'back' || undefined}
+                onClick={() => { openDrawer('items'); if (tour === 'back') setTour('analysis'); }}><ChevronLeft size={18}/>{KIND_LABEL[kindTab]} 크기 선택</button>
               <div className="chips">
                 {PRESETS[kindTab].map(p => (
-                  <button key={p.label} type="button" className="chip-btn add" onClick={() => addPreset(kindTab, p)}>
+                  <button key={p.label} type="button" className="chip-btn add"
+                    data-guide-target={tour === 'place' && p === PRESETS.desk[0] || undefined}
+                    onClick={() => addPreset(kindTab, p)}>
                     + {p.label} <small>{p.width}×{p.depth}</small>
                   </button>
                 ))}
@@ -883,18 +950,15 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
 
           {readOnly && <p className="help">{emptyOriginal ? '빈방' : '원래 방'}이에요. 바꿀 수 없고, 같은 위치·확대로 바꿔본 방과 번갈아 볼 수 있어요.</p>}
 
-          {mode === 'setup' && (
-            <div className="group wide-only">
-              <button className="btn primary big" type="button" onClick={onFinishSetup} disabled={working.furniture.length === 0}>
-                다 놓았어요 · 원래 방으로 저장
-              </button>
-              <button className="link" type="button" onClick={onBackToRoom}>← 방 입력으로 돌아가기</button>
-            </div>
-          )}
         </aside>
-        <nav className="phone tool-dock" aria-label="배치 도구">
-          <button aria-pressed={['items','sizes','selected'].includes(active)} disabled={readOnly} onClick={() => openDrawer('items')}><Sofa/>가구</button>
-          <button aria-pressed={active === 'analysis'} onClick={() => openDrawer('analysis')}><ChartNoAxesColumn/>배치 확인</button>
+        <nav ref={dock} className="tool-dock tab-slide" aria-label="배치 도구">
+          <button aria-pressed={['items','sizes','selected'].includes(active)} disabled={readOnly}
+            data-guide-target={tour === 'return' || undefined} onClick={() => {
+              openDrawer('items');
+              if (tour === 'return') { endTour(); setCheer(true); say('이제 가구를 방으로 끌어다 놓아 보세요!'); }
+            }}><Sofa/>가구</button>
+          <button aria-pressed={active === 'analysis'} data-guide-target={tour === 'analysis' || undefined}
+            onClick={() => { openDrawer('analysis'); if (tour === 'analysis') setTour('return'); }}><ChartNoAxesColumn/>배치 확인</button>
           {mode === 'edit' ? <>
             <button disabled={readOnly} onClick={alternatives}><Sparkles/>추천</button>
             <button disabled={readOnly} aria-pressed={active === 'saved'} onClick={() => openDrawer('saved')}><Bookmark/>저장</button>
@@ -902,6 +966,7 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
           </> : <button onClick={onBackToRoom}><ArrowLeft/>방 입력</button>}
         </nav>
       </div>
+      {tour && <NoaTutorial step={tour} item={guideItem} result={toast?.text} issue={issues[0]?.message} onClose={endTour} />}
       {alt && (
         <AlternativesDialog room={room} working={working} onClose={() => setAlt(false)}
           onApply={layout => { setAlt(false); applyLayout(layout, '고른 안으로 바꿨어요. 되돌리기로 취소할 수 있어요'); }} />
@@ -910,7 +975,8 @@ export function Editor({ mode, session, onChange, onFinishSetup, onBackToRoom, o
         <MeasureGuide room={room} layout={working} criteria={session.criteria} issueKey={measure} onClose={() => setMeasure(null)}
           onMeasure={recordMeasure} onGap={recordGap} />
       )}
-      {toast && <div className="toast" key={toast.n} role="status">{toast.text}</div>}
+      {pickup && !pickup.target && <div className="carry" style={{ left: pickup.x, top: pickup.y }}><ObjectArt kind={pickup.kind}/></div>}
+      {!tour && toast && <div className="toast" key={toast.n} role="status">{toast.text}</div>}
     </div>
   );
 }

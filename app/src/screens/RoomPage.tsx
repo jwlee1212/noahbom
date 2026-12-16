@@ -55,6 +55,7 @@ export function RoomPage({ id }: { id: string }) {
   const [loadError, setLoadError] = useState<ApiError | null>(null);
   const [save, setSave] = useState<SaveState>('saved');
   const [conflict, setConflict] = useState<RoomFull | null>(null);
+  const [editingWalls, setEditingWalls] = useState(false);
   const [finish, setFinish] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
 
@@ -317,10 +318,27 @@ export function RoomPage({ id }: { id: string }) {
 
   if (!session) return null;
 
+  if (editingWalls) {
+    return <>
+      <RoomSetup editing initial={session.room} furniture={session.working.furniture} title={name}
+        onHome={() => setEditingWalls(false)}
+        onNext={room => {
+          session.updateWalls(room);
+          const snap = session.snapshot();
+          updateDoc(doc.phase === 'edit'
+            ? { ...doc, room: session.room, session: snap, ...(doc.setup ? { setup: { ...doc.setup, room: session.room } } : {}) }
+            : { ...doc, room: session.room, setup: snap });
+          setEditingWalls(false);
+          say('벽 설정을 반영했어요');
+        }}/>
+      {extras}
+    </>;
+  }
+
   if (doc.phase === 'furniture') {
     return (
       <>
-        <Editor key={`setup-${doc.room.width}x${doc.room.depth}`} mode="setup" session={session} onChange={onEditorChange} onHome={home}
+        <Editor key={`setup-${doc.room.width}x${doc.room.depth}`} mode="setup" session={session} onChange={onEditorChange} onHome={home} onWalls={() => setEditingWalls(true)}
           title={name} status={badge} onTitle={() => setRenaming(name)}
           onBackToRoom={() => goPhase({ ...doc, phase: 'room', setup: session.snapshot() })}
           onFinishSetup={() => {
@@ -336,7 +354,7 @@ export function RoomPage({ id }: { id: string }) {
 
   return (
     <>
-      <Editor key="edit" mode="edit" session={session} onChange={onEditorChange} onHome={home}
+      <Editor key="edit" mode="edit" session={session} onChange={onEditorChange} onHome={home} onWalls={() => setEditingWalls(true)}
         title={name} status={badge} onTitle={() => setRenaming(name)}
         onFinish={() => { setFinish(true); track('finish_open'); }}
         onWalk={() => navigate(`/rooms/${id}/walk`)} />

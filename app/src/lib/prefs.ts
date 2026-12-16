@@ -4,6 +4,9 @@ import { useSyncExternalStore } from 'react';
 export interface Prefs {
   /** 마스코트 노아 보이기. */
   mascot: boolean;
+  /** 첫 편집 안내를 마치거나 건너뛴 기기. */
+  editorTourSeen: boolean;
+  wallTourSeen: boolean;
   /** 효과음. */
   sound: boolean;
   /** 움직임 줄이기: 기기 설정을 따르거나, 항상 줄이거나, 항상 보이기. */
@@ -17,7 +20,7 @@ export interface Prefs {
 }
 
 const KEY = 'noahbom.prefs.v1';
-const DEFAULTS: Prefs = { mascot: true, sound: false, motion: 'system', fov: 70, walkSpeed: 'slow', guestResearch: false };
+const DEFAULTS: Prefs = { mascot: true, editorTourSeen: false, wallTourSeen: false, sound: false, motion: 'system', fov: 70, walkSpeed: 'slow', guestResearch: false };
 
 function read(): Prefs {
   try {

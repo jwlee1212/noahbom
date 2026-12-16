@@ -1,6 +1,22 @@
-import type { Fixture, Furniture, Point, Polygon, Rect, Room, Wall, WallSpan } from './types.js';
+import type { Fixture, Furniture, RoomWindow, Point, Polygon, Rect, Room, Wall, WallSpan } from './types.js';
 
-export const KIND_NAMES = { bed: '침대', desk: '책상', wardrobe: '옷장' } as const;
+export const KIND_NAMES = {
+  bed: '침대', desk: '책상', wardrobe: '옷장', sofa: '소파', table: '낮은 테이블',
+  tvstand: 'TV장', bookshelf: '책장', nightstand: '협탁', chair: '의자',
+} as const;
+
+/** 실제 높이를 모르면 가구 본체의 대표 높이로 가림 가능성을 안내한다. */
+const HEIGHTS: Record<Furniture['kind'], number> = {
+  bed: 60, desk: 74, wardrobe: 203, sofa: 80, table: 37, tvstand: 45, bookshelf: 178, nightstand: 49, chair: 88,
+};
+export function furnitureHeight(f: Furniture): number {
+  return f.height ?? (f.kind === 'tvstand' ? 55 + f.width * .46 : HEIGHTS[f.kind]);
+}
+
+export function reachesWindow(f: Furniture, win: RoomWindow, tallKinds: readonly string[]): boolean {
+  if (win.sill === undefined && f.height === undefined) return tallKinds.includes(f.kind);
+  return furnitureHeight(f) > (win.sill ?? 90);
+}
 
 export function furnitureName(f: Furniture): string {
   return f.name ?? KIND_NAMES[f.kind];
@@ -38,12 +54,13 @@ function boundsOf(p: Polygon): Rect {
 
 /**
  * 통로 검사에서 "가구 앞에 닿았다"고 볼 영역. 깊이 depth만큼의 띠.
- * 책상·옷장은 앞면, 침대는 양옆과 발치 중 아무 곳이나.
+ * 침대는 양옆과 발치, 낮은 테이블과 협탁은 어느 방향에서나, 나머지는 앞면으로 접근한다.
  */
 export function accessStrips(f: Furniture, depth: number): Rect[] {
   const W = f.width, D = f.depth;
-  if (f.kind === 'bed') {
+  if (f.kind === 'bed' || f.kind === 'table' || f.kind === 'nightstand') {
     return [
+      ...(f.kind === 'bed' ? [] : [boundsOf(localRect(f, 0, -depth, W, 0))]),
       boundsOf(localRect(f, -depth, 0, 0, D)),
       boundsOf(localRect(f, W, 0, W + depth, D)),
       boundsOf(localRect(f, 0, D, W, D + depth)),

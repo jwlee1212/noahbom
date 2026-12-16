@@ -232,14 +232,6 @@ select { font: inherit; font-size: 13px; border: 1px solid var(--line); border-r
 @keyframes spark { 0% { transform: rotate(var(--a)) translateY(-4px) scale(.4); opacity: 1; } 60% { opacity: 1; } 100% { transform: rotate(var(--a)) translateY(-30px) scale(1); opacity: 0; } }
 .drag-tip { font-size: 10px; font-weight: 600; fill: var(--bad); font-family: var(--font-body); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
 
-/* 움직임 줄이기: 기기 설정(설정에서 '모두 보기'를 고르면 무시) + 설정의 '줄이기' */
-@media (prefers-reduced-motion: reduce) {
-  html:not([data-motion="full"]) :is(.furn .lift, .furn .shadow, .furn .bump, .furn .chair, .furn .leaf, .furn .slide, .furn .leaves, .furn.return, .noa img, .noa-say, .toast, .modal, .start-card) { transition: none; animation: none !important; }
-  html:not([data-motion="full"]) :is(.sparkle, .tok-mark) { display: none; }
-}
-html[data-motion="reduce"] :is(.furn .lift, .furn .shadow, .furn .bump, .furn .chair, .furn .leaf, .furn .slide, .furn .leaves, .furn.return, .noa img, .noa-say, .toast, .modal, .start-card) { transition: none; animation: none !important; }
-html[data-motion="reduce"] :is(.sparkle, .tok-mark) { display: none; }
-
 /* ───────────── 공통 요소 ───────────── */
 a { color: var(--navy); }
 h3 { font-family: var(--font-display); font-weight: 400; font-size: 17px; margin: 0; }
@@ -514,7 +506,8 @@ button.save-badge { font-family: inherit; }
 .map-floor { fill: #f3e6d2; }
 .map-door { fill: #f3e6d2; }
 .map-window { stroke: #7fb2d3; stroke-width: 6; }
-.map-furn { stroke: rgba(35, 40, 69, .35); stroke-width: 1.5; }
+.map-furn { fill: #e4ae71; stroke: rgba(35, 40, 69, .35); stroke-width: 1.5; }
+.map-furn.sofa, .map-furn.chair { fill: #94b9ac; }
 .map-furn.bed { fill: #b9cdf0; }
 .map-furn.desk { fill: #eccb9f; }
 .map-furn.wardrobe { fill: #bfe1d3; }

@@ -1,3 +1,7 @@
+import type { FurnitureKind } from '@noahbom/engine';
+import { isExtra } from '../furnitureDesign';
+import { PRESETS } from '../presets';
+import { ExtraFurniture } from './ExtraFurniture';
 import { useId } from 'react';
 import { usePrefs } from '../lib/prefs';
 
@@ -78,12 +82,13 @@ function Closet() {
   </g>;
 }
 
-export function ObjectArt({kind}: {kind: 'bed'|'desk'|'wardrobe'}) {
+export function ObjectArt({kind}: {kind: FurnitureKind}) {
   return <svg className="tiny-art" aria-hidden viewBox="0 0 200 190" strokeLinejoin="round" strokeLinecap="round">
     <ellipse cx="100" cy="152" rx="78" ry="20" fill="#744227" opacity=".09"/>
+    {isExtra(kind) ? <ExtraFurniture icon model={{ ...PRESETS[kind][0]!, kind }}/> :
     <g transform={kind==='bed'?'translate(6 113)':kind==='desk'?'translate(30 111)':'translate(30 146) scale(.92)'}>
       {kind==='bed'?<Bed/>:kind==='desk'?<Desk/>:<Closet/>}
-    </g>
+    </g>}
   </svg>;
 }
 
@@ -129,11 +134,15 @@ export function Diorama({empty=false, host=false}: {empty?:boolean; host?:boolea
       <path d="M95 217l88-44 125 63-88 44Z" fill="#fff6db" stroke="#fff6db" strokeWidth="12"/>
       <path d="M95 217l88-44 125 63-88 44Z" fill="none" stroke="#d8975e" strokeWidth="2" strokeDasharray="4 5"/>
       {!empty && <>
-        <g transform="translate(202 174) scale(.93)"><Desk/></g>
-        <g transform="translate(46 243) scale(1.02)"><Bed/></g>
+        <g transform="translate(202 174) scale(.93)"><g className="intro-piece intro-desk"><Desk/></g></g>
+        <g transform="translate(46 243) scale(1.02)"><g className="intro-piece intro-bed"><Bed/></g></g>
       </>}
-      <g transform="translate(336 228) scale(1.24)"><Plant/></g>
-      <path fill="#ffbd36" d="M36 24Q38 43 53 45Q38 47 36 65Q34 47 19 45Q34 43 36 24M376 49Q378 62 388 64Q378 66 376 79Q374 66 364 64Q374 62 376 49M67 296Q70 313 81 315Q69 317 67 332Q65 317 53 315Q65 313 67 296"/>
+      <g transform="translate(336 228) scale(1.24)"><g className="intro-piece intro-plant"><Plant/></g></g>
+      <g fill="#ffbd36" className="intro-stars">
+        <path d="M36 24Q38 43 53 45Q38 47 36 65Q34 47 19 45Q34 43 36 24"/>
+        <path d="M376 49Q378 62 388 64Q378 66 376 79Q374 66 364 64Q374 62 376 49"/>
+        <path d="M67 296Q70 313 81 315Q69 317 67 332Q65 317 53 315Q65 313 67 296"/>
+      </g>
       <path d="M346 35h12m-6-6v12M43 306H31m6-6v12" stroke="#6d9d83" strokeWidth="4"/>
     </svg>
     {host && mascot && <img className="host" src="/noa/noa-wave.png" alt=""/>}

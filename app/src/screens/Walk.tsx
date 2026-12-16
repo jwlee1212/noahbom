@@ -12,6 +12,7 @@ import { isLocalId, localRooms, remoteRooms } from '../lib/rooms';
 import { Link } from '../lib/router';
 import { shares } from '../lib/shares';
 import { svgPoint } from '../geom';
+import { TONES } from '../furnitureDesign';
 import { buildScene, m, type Finish } from '../walk/scene';
 import { NotFound } from './NotFound';
 
@@ -414,7 +415,7 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
             {[140, 150, 160, 170, 180].map(v => <option key={v} value={v}>{v}cm</option>)}
           </select>
         </label>
-        <label className="mini-select">가구 색
+        <label className="mini-select">기본 가구 색
           <select value={finish} onChange={e => setFinish(e.target.value as Finish)}>
             <option value="oak">밝은 나무</option>
             <option value="white">흰색</option>
@@ -476,9 +477,14 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
           const a = wallPoint(room, w.wall, w.offset, -4), b = wallPoint(room, w.wall, w.offset + w.length, -4);
           return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="map-window" />;
         })}
+        {room.outlets?.map((o, i) => {
+          const p = wallPoint(room, o.wall, o.offset + o.length / 2, -4);
+          return <circle key={i} cx={p.x} cy={p.y} r={8} fill="#ffdf85" stroke="#75451c" strokeWidth={2}/>;
+        })}
         {layout.furniture.map(f => {
           const r = footprint(f);
-          return <rect key={f.id} x={r.x} y={r.y} width={r.w} height={r.h} rx={3} className={`map-furn ${f.kind}`} />;
+          return <rect key={f.id} x={r.x} y={r.y} width={r.w} height={r.h} rx={3} className={`map-furn ${f.kind}`}
+            style={f.tone && TONES[f.tone] ? { fill: TONES[f.tone].wood } : undefined} />;
         })}
         {showNarrow && narrow.map((n, i) => <line key={i} x1={n.from.x} y1={n.from.y} x2={n.to.x} y2={n.to.y} className="map-narrow" />)}
         <g ref={markerRef} className="map-me">

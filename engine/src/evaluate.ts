@@ -3,7 +3,7 @@ import {
 } from './actions.js';
 import { DEFAULT_CRITERIA, type Criteria } from './criteria.js';
 import { largestFreeRect } from './freeFloor.js';
-import { backContact, doorFrontRect, fixtureRect, footprint, furnitureName, spanOverlapLength, toWorld, wallPoint } from './furniture.js';
+import { doorFrontRect, fixtureRect, footprint, furnitureName, furnitureHeight, reachesWindow, toWorld, wallPoint } from './furniture.js';
 import { EPS, polygonBounds, rectToPolygon, rectsOverlap, signedGap, wallGap } from './geometry.js';
 import { withJosa } from './korean.js';
 import { analyzePassage } from './passage.js';
@@ -190,7 +190,7 @@ function rangeText(r: GapRange): string {
 // ───────────────────────── 평가 ─────────────────────────
 
 const VERDICT_ORDER: Verdict[] = ['collision', 'blocked', 'conditional', 'tight', 'uncertain'];
-const TYPE_ORDER: IssueType[] = ['collision', 'clearance', 'passage', 'blockedWall', 'window', 'tight'];
+const TYPE_ORDER: IssueType[] = ['collision', 'clearance', 'passage', 'blockedWall', 'outlet', 'window', 'tight'];
 const KIND_ORDER: ActionKind[] = ['chair', 'slidingFront', 'wardrobeDoor', 'roomDoor'];
 
 function severityOf(v: Verdict): 'conflict' | 'warning' {
@@ -464,28 +464,31 @@ export function evaluate(room: Room, layout: Layout, c: Criteria = DEFAULT_CRITE
     }
   }
 
-  // 4) 창문, 못 쓰는 벽
+  // 4) 창문, 콘센트, 비울 곳
   for (const f of layout.furniture) {
     const name = furnitureName(f);
     const fp = footprint(f);
-    if (c.tallKinds.includes(f.kind)) {
-      (room.windows ?? []).forEach((w, i) => {
-        if (rectsOverlap(fp, doorFrontRect(room, w, 0, WINDOW_DEPTH))) {
-          add({ key: `window:${f.id}:${i}`, type: 'window', verdict: 'tight', ids: [f.id], message: `${withJosa(name, '이/가')} 창문을 가려요` });
-        }
-      });
-    }
-    const back = backContact(room, f, c.wallContact);
-    if (back) {
-      (room.blockedWalls ?? []).forEach((bw, i) => {
-        if (spanOverlapLength(bw, back.wall, back.from, back.to) > EPS) {
-          add({
-            key: `blockedWall:${f.id}:${i}`, type: 'blockedWall', verdict: 'collision', ids: [f.id],
-            message: `${withJosa(name, '이/가')} 못 쓰는 벽 구간에 붙어 있어요`,
-          });
-        }
-      });
-    }
+    (room.windows ?? []).forEach((w, i) => {
+      if (reachesWindow(f, w, c.tallKinds) && rectsOverlap(fp, doorFrontRect(room, w, 0, WINDOW_DEPTH))) {
+        add({ key: `window:${f.id}:${i}`, type: 'window', verdict: 'tight', ids: [f.id],
+          message: `${withJosa(name, '이/가')} 창문을 가려요`,
+          detail: `창문 ${i+1}의 아래쪽은 바닥에서 ${w.sill ?? 90}cm예요. 창 앞 ${WINDOW_DEPTH}cm 안에 있는 가구의 ${f.height == null ? '예상 ' : ''}높이는 ${Math.round(furnitureHeight(f))}cm예요.` });
+      }
+    });
+    (room.outlets ?? []).forEach((o, i) => {
+      if (o.warn === false || furnitureHeight(f) < o.height || !rectsOverlap(fp, doorFrontRect(room, o, 0, 10))) return;
+      add({ key: `outlet:${f.id}:${i}`, type: 'outlet', verdict: 'tight', ids: [f.id],
+        message: `${withJosa(name, '이/가')} ${i+1}번 콘센트를 가릴 수 있어요`,
+        detail: `바닥에서 ${o.height}cm 높이에 있는 콘센트 앞 10cm 안에 가구가 있어요. 가구 ${f.height == null ? '예상 ' : ''}높이는 ${Math.round(furnitureHeight(f))}cm예요. 다리 사이로 플러그를 꽂을 수 있는지 확인해 주세요.` });
+    });
+    (room.blockedWalls ?? []).forEach((bw, i) => {
+      if (rectsOverlap(fp, doorFrontRect(room, bw, 0, c.wallContact + 2 * EPS))) {
+        add({
+          key: `blockedWall:${f.id}:${i}`, type: 'blockedWall', verdict: 'collision', ids: [f.id],
+          message: `${withJosa(name, '이/가')} ${bw.name || '못 쓰는 벽'} 구간에 붙어 있어요`,
+        });
+      }
+    });
   }
 
   // 5) 통로(기획서 8-3): 반지름 r인 사람이 방문에서 가구 앞 서는 자리까지

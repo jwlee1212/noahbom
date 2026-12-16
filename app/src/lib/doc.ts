@@ -21,7 +21,7 @@ export interface Pick {
 }
 
 export interface PlanState {
-  picks: Record<FurnitureKind, Pick>;
+  picks: Partial<Record<FurnitureKind, Pick>>;
   priority: Priority;
 }
 

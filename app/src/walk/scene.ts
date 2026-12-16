@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { isExtra, partsFor, TONES } from '../furnitureDesign';
 import {
   footprint, furnitureName, wallPoint,
   type Furniture, type Layout, type NarrowSpot, type Room, type RoomDoor, type Wall,
@@ -180,10 +182,23 @@ function wardrobe(g: THREE.Group, W: number, D: number, sliding: boolean, f: (ty
 
 export function furnitureModel(f: Furniture, finish: Finish): THREE.Group {
   const g = new THREE.Group();
-  const fin = FINISH[finish];
+  const tone = f.tone && TONES[f.tone];
+  const hex = (value: string) => parseInt(value.slice(1), 16);
+  const fin = tone ? { wood: hex(tone.wood), woodDark: hex(tone.dark), body: hex(tone.wood), fabric: hex(tone.fabric) } : FINISH[finish];
   if (f.kind === 'bed') bed(g, f.width, f.depth, fin);
   else if (f.kind === 'desk') desk(g, f.width, f.depth, fin);
-  else wardrobe(g, f.width, f.depth, f.doorType === 'sliding', fin);
+  else if (f.kind === 'wardrobe') wardrobe(g, f.width, f.depth, f.doorType === 'sliding', fin);
+  else if (isExtra(f.kind)) {
+    const base = finish === 'oak' ? undefined : TONES[finish === 'white' ? 'cream' : 'walnut'];
+    for (const p of partsFor({ ...f, kind: f.kind }, base)) {
+      const geo = p.radius
+        ? new RoundedBoxGeometry(m(p.w), m(p.h), m(p.d), 2, m(p.radius))
+        : new THREE.BoxGeometry(m(p.w), m(p.h), m(p.d));
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: p.color, roughness: .84 }));
+      mesh.position.set(m(p.x + (p.w - f.width)/2), m(p.y + p.h/2), m(p.z + (p.d - f.depth)/2));
+      g.add(mesh);
+    }
+  }
   const r = footprint(f);
   g.position.set(m(r.x + r.w / 2), 0, m(r.y + r.h / 2));
   g.rotation.y = -f.rotation * Math.PI / 180;
@@ -265,7 +280,7 @@ export function buildScene(room: Room): WalkScene {
     const ext1 = wall === 'top' || wall === 'bottom' ? len + WALL_T : len;
     const holes: { s0: number; s1: number; h0: number; h1: number }[] = [
       ...room.doors.filter(d => d.wall === wall).map(d => ({ s0: d.offset, s1: d.offset + d.length, h0: 0, h1: DOOR_H })),
-      ...(room.windows ?? []).filter(w => w.wall === wall).map(w => ({ s0: w.offset, s1: w.offset + w.length, h0: SILL, h1: WIN_TOP })),
+      ...(room.windows ?? []).filter(w => w.wall === wall).map(w => ({ s0: w.offset, s1: w.offset + w.length, h0: w.sill ?? SILL, h1: WIN_TOP })),
     ].sort((a, b) => a.s0 - b.s0);
     let s = ext0;
     for (const h of holes) {
@@ -285,17 +300,27 @@ export function buildScene(room: Room): WalkScene {
   }
   // 창문: 틀, 유리, 바깥 하늘
   for (const w of room.windows ?? []) {
-    const { wall, offset: s0, length } = w;
+    const { wall, offset: s0, length, sill = SILL } = w;
     const s1 = s0 + length;
-    walls.add(wallBox(room, wall, s0 - 5, s1 + 5, SILL - 4, SILL, 0, 4, frameMat));
+    if (sill > 0) walls.add(wallBox(room, wall, s0 - 5, s1 + 5, Math.max(0, sill - 4), sill, 0, 4, frameMat));
     walls.add(wallBox(room, wall, s0 - 5, s1 + 5, WIN_TOP, WIN_TOP + 5, 0, 2, frameMat));
-    walls.add(wallBox(room, wall, s0 - 5, s0, SILL, WIN_TOP, 0, 2, frameMat));
-    walls.add(wallBox(room, wall, s1, s1 + 5, SILL, WIN_TOP, 0, 2, frameMat));
-    walls.add(wallBox(room, wall, s0 + length / 2 - 2, s0 + length / 2 + 2, SILL, WIN_TOP, -7, -5, frameMat));
-    walls.add(wallBox(room, wall, s0, s1, SILL, WIN_TOP, -6.5, -5.5, glass));
-    walls.add(wallBox(room, wall, s0 - 60, s1 + 60, SILL - 80, WIN_TOP + 80, -80, -79, sky));
+    walls.add(wallBox(room, wall, s0 - 5, s0, sill, WIN_TOP, 0, 2, frameMat));
+    walls.add(wallBox(room, wall, s1, s1 + 5, sill, WIN_TOP, 0, 2, frameMat));
+    walls.add(wallBox(room, wall, s0 + length / 2 - 2, s0 + length / 2 + 2, sill, WIN_TOP, -7, -5, frameMat));
+    walls.add(wallBox(room, wall, s0, s1, sill, WIN_TOP, -6.5, -5.5, glass));
+    walls.add(wallBox(room, wall, s0 - 60, s1 + 60, sill - 80, WIN_TOP + 80, -80, -79, sky));
   }
-  // 못 쓰는 벽: 낮은 회색 덮개(라디에이터·콘센트 자리)
+  if (room.outlets?.length) {
+    const socket = new THREE.MeshStandardMaterial({ color: 0x51463c });
+    for (const { wall, offset, length, height } of room.outlets) {
+      walls.add(wallBox(room, wall, offset, offset + length, height - 4, height + 4, 0, 1.6, frameMat));
+      const center = offset + length / 2;
+      for (const x of [center - 1.2, center + 1.2]) {
+        walls.add(wallBox(room, wall, x - .45, x + .45, height - .6, height + .6, 1.6, 1.8, socket));
+      }
+    }
+  }
+  // 비울 곳은 낮은 회색 덮개로 표시한다.
   for (const bw of room.blockedWalls ?? []) {
     walls.add(wallBox(room, bw.wall, bw.offset, bw.offset + bw.length, 8, 70, 0, 10, blockedMat));
   }

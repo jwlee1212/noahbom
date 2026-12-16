@@ -18,6 +18,7 @@ export type LayoutOp =
    * source가 'measured'면 measured에 적은 칸(기본 둘 다)은 값이 같아도 ‘실측’으로 남긴다.
    */
   | { type: 'resize'; id: string; width: number; depth: number; x?: number; y?: number; source?: SizeSource; measured?: ('width' | 'depth')[] }
+  | { type: 'setTone'; id: string; tone: Furniture['tone'] }
   | { type: 'setLock'; id: string; locked: boolean }
   /** 가진 가구인지(구매 규격 안내는 새로 살 가구에만). */
   | { type: 'setOwned'; id: string; owned: boolean }
@@ -58,7 +59,13 @@ function freeze(l: Layout): Layout {
  * 기존 가구를 자동으로 옮기는 일은 하지 않는다. 모든 변경은 사용자의 조작(op) 하나씩이다.
  */
 export class LayoutSession {
-  readonly room: Room;
+  private _room: Room;
+  get room(): Room { return this._room; }
+
+  /** 벽 정보는 원래 방·작업본·저장본에 공통이며 가구 편집 기록은 유지한다. */
+  updateWalls({ doors, windows, outlets, blockedWalls }: Room): void {
+    this._room = { ...this.room, doors, windows, outlets, blockedWalls };
+  }
   readonly criteria: Criteria;
   readonly original: Layout;
   private _working: Layout;
@@ -69,7 +76,7 @@ export class LayoutSession {
   readonly positionSource: PosSource;
 
   constructor(room: Room, original: Layout, options: { criteria?: Criteria; startFrom?: 'original' | 'empty'; positionSource?: PosSource } = {}) {
-    this.room = room;
+    this._room = room;
     this.criteria = options.criteria ?? DEFAULT_CRITERIA;
     this.original = freeze(original);
     this._working = options.startFrom === 'empty' ? { furniture: [] } : clone(original);
@@ -131,6 +138,12 @@ export class LayoutSession {
         if (!f) return { result: { ok: false, reason: 'notFound' } };
         if (f.locked) return { result: { ok: false, reason: 'locked' } };
         next.furniture = next.furniture.filter(o => o.id !== op.id);
+        return { result: { ok: true }, layout: next };
+      }
+      case 'setTone': {
+        const f = find(op.id);
+        if (!f) return { result: { ok: false, reason: 'notFound' } };
+        if (op.tone) f.tone = op.tone; else delete f.tone;
         return { result: { ok: true }, layout: next };
       }
       case 'setLock': {

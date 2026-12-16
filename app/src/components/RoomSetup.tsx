@@ -1,15 +1,45 @@
-import { ArrowLeft } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { CircleHelp, ArrowLeft, DoorOpen, Grid2X2, PlugZap, Plus, Ban, Trash2 } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { BlockedWall, Furniture, Outlet, Room, RoomDoor, RoomWindow, Wall, WallSpan } from '@noahbom/engine';
+import { clampOffset, nearestWall, roomViewBox, svgPoint, wallLength, spanBand } from '../geom';
 import { FurnitureShape } from './FurnitureShape';
-import type { Furniture, Room, RoomDoor, Wall, WallSpan } from '@noahbom/engine';
-import { clampOffset, nearestWall, roomViewBox, svgPoint, wallLength } from '../geom';
 import { NumberField } from './NumberField';
 import { RoomDefs, RoomFloor, RoomOpenings } from './RoomShell';
+import { getPrefs, setPrefs } from '../lib/prefs';
+import { useTabSlide } from './useTabSlide';
+import { WallTutorial, wallPreview, type WallStep } from './WallTutorial';
+import './RoomSetup.css';
 
-type Tool = 'door' | 'window' | 'blocked';
+const TOOLS = {
+  doors: { label: '방문', icon: DoorOpen, length: 80, min: 50, hint: '문이 열리는 방향과 경첩 위치도 바꿀 수 있어요.' },
+  windows: { label: '창문', icon: Grid2X2, length: 100, min: 20, hint: '창문 앞에 높은 가구가 있으면 알려드려요.' },
+  outlets: { label: '콘센트', icon: PlugZap, length: 10, min: 5, hint: '높이는 바닥에서 콘센트 가운데까지 재 주세요.' },
+  blockedWalls: { label: '비울 곳', icon: Ban, length: 60, min: 5, hint: '라디에이터처럼 가구를 붙일 수 없는 벽을 표시해요.' },
+};
+type Tool = keyof typeof TOOLS;
+type Patch = Partial<RoomDoor & Outlet & RoomWindow & BlockedWall>;
+const WALLS = { top: '위쪽 벽', right: '오른쪽 벽', bottom: '아래쪽 벽', left: '왼쪽 벽' };
+const tools = Object.keys(TOOLS) as Tool[];
 
-const TOOL_LEN: Record<Tool, number> = { door: 80, window: 100, blocked: 60 };
-const WALL_NAME: Record<Wall, string> = { top: '위쪽 벽', bottom: '아래쪽 벽', left: '왼쪽 벽', right: '오른쪽 벽' };
+function fit<T extends WallSpan>(room: Room, s: T): T {
+  const length = Math.min(s.length, wallLength(room, s.wall));
+  return { ...s, length, offset: clampOffset(room, s.wall, s.offset, length) };
+}
+
+function overlaps(a: WallSpan, b: WallSpan) {
+  return a.wall === b.wall && a.offset < b.offset + b.length && b.offset < a.offset + a.length;
+}
+
+function wallError(room: Room) {
+  const openings = [...room.doors, ...(room.windows ?? [])];
+  if (openings.some((a, i) => openings.slice(i+1).some(b => overlaps(a, b)))) return '문이나 창문이 서로 겹쳐요. 위치나 폭을 조정해 주세요.';
+  for (const [i, o] of (room.outlets ?? []).entries()) {
+    if (room.doors.some(d => overlaps(o, d)) || room.windows?.some(w => overlaps(o, w) && o.height + 4 > (w.sill ?? 90) && o.height - 4 < 210))
+      return `콘센트 ${i+1} 위치가 문이나 창문과 겹쳐요. 위치나 높이를 조정해 주세요.`;
+    if (room.outlets?.slice(i+1).some(p => overlaps(o, p) && Math.abs(o.height - p.height) < 8))
+      return '콘센트끼리 겹쳐요. 위치나 높이를 조정해 주세요.';
+  }
+}
 
 interface Props {
   initial: Room;
@@ -17,173 +47,209 @@ interface Props {
   scanned?: boolean;
   onNext: (room: Room) => void;
   onHome: () => void;
-  /** 빈방에서 시작하면 다음 단계가 '가구 고르기'. */
   startFrom?: 'current' | 'empty';
   title?: string;
+  editing?: boolean;
 }
 
-export function RoomSetup({ initial, furniture = [], scanned, onNext, onHome, startFrom = 'current', title }: Props) {
+export function RoomSetup({ initial, furniture = [], scanned, onNext, onHome, startFrom = 'current', title, editing }: Props) {
   const step2 = startFrom === 'empty' ? '가구 고르기' : '가구 놓기';
-  const [room, setRoom] = useState<Room>(initial);
-  const [tool, setTool] = useState<Tool>('door');
-  const [hover, setHover] = useState<WallSpan | null>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
-
-  const spanAt = (clientX: number, clientY: number): WallSpan | null => {
-    const svg = svgRef.current;
-    if (!svg) return null;
-    const hit = nearestWall(room, svgPoint(svg, clientX, clientY));
-    if (!hit) return null;
-    const len = Math.min(TOOL_LEN[tool], wallLength(room, hit.wall));
-    return { wall: hit.wall, offset: clampOffset(room, hit.wall, hit.s - len / 2, len), length: len };
+  const [draft, setRoom] = useState(initial);
+  const [chosenTool, setTool] = useState<Tool>(editing ? 'windows' : 'doors');
+  const [chosenIndex, setIndex] = useState(0);
+  const [tour, setTour] = useState<WallStep | null>(() => getPrefs().wallTourSeen ? null : 'windows');
+  const room = tour ? wallPreview(draft, tour) : draft;
+  const tool = tour === 'windowSpot' || tour === 'windowSize' || tour === 'outlets' ? 'windows'
+    : tour === 'outletSpot' || tour === 'outletSize' ? 'outlets' : chosenTool;
+  const toolTabs = useTabSlide<HTMLDivElement>(tool);
+  const index = tour ? 0 : chosenIndex;
+  const guiding = !!tour;
+  const spot = tour === 'windowSpot' || tour === 'outletSpot';
+  const sizes = tour === 'windowSize' || tour === 'outletSize';
+  const helpRef = useRef<HTMLButtonElement>(null);
+  const scrollBeforeTour = useRef<number | null>(guiding ? 0 : null);
+  useLayoutEffect(() => {
+    if (guiding || scrollBeforeTour.current === null) return;
+    window.scrollTo({ top: scrollBeforeTour.current, behavior: 'instant' });
+    helpRef.current?.focus({ preventScroll: true });
+    scrollBeforeTour.current = null;
+  }, [guiding]);
+  const endTour = () => {
+    setTour(null);
+    setPrefs({ wallTourSeen: true });
   };
-
-  const addAt = (span: WallSpan) => {
-    if (tool === 'door') {
-      const id = `door-${Date.now().toString(36)}`;
-      const door: RoomDoor = { ...span, id, hinge: 'start', swing: 'in' };
-      setRoom(r => ({ ...r, doors: [...r.doors, door] }));
-    } else if (tool === 'window') {
-      setRoom(r => ({ ...r, windows: [...(r.windows ?? []), span] }));
-    } else {
-      setRoom(r => ({ ...r, blockedWalls: [...(r.blockedWalls ?? []), span] }));
+  const nextTour = () => {
+    switch (tour) {
+      case 'windows': setTour('windowSpot'); break;
+      case 'windowSpot': setTour('windowSize'); break;
+      case 'windowSize': setTour('outlets'); break;
+      case 'outlets': setTour('outletSpot'); break;
+      case 'outletSpot': setTour('outletSize'); break;
+      case 'outletSize': endTour(); break;
     }
   };
+  const [hover, setHover] = useState<WallSpan | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const current = TOOLS[tool];
+  const list = room[tool] ?? [];
+  const selected = list[index];
+  const door = tool === 'doors' && room.doors[index];
+  const outlet = tool === 'outlets' && room.outlets?.[index];
+  const error = wallError(draft);
 
-  const setSize = (key: 'width' | 'depth', v: number) => {
-    setRoom(r => {
-      const next = { ...r, [key]: v };
-      const fix = <T extends WallSpan>(s: T): T => {
-        const length = Math.min(s.length, wallLength(next, s.wall));
-        return { ...s, length, offset: clampOffset(next, s.wall, s.offset, length) };
-      };
-      return { ...next, doors: next.doors.map(fix), windows: (next.windows ?? []).map(fix), blockedWalls: (next.blockedWalls ?? []).map(fix) };
-    });
+  const targetAt = (x: number, y: number) => {
+    const hit = svgRef.current && nearestWall(room, svgPoint(svgRef.current, x, y));
+    if (!hit) return null;
+    const match = list.findIndex(s => s.wall === hit.wall && hit.s >= s.offset && hit.s < s.offset + s.length);
+    const span = list[match] ?? fit(room, { wall: hit.wall, offset: hit.s - current.length / 2, length: current.length });
+    return { match, span };
   };
-
-  const updateDoor = (id: string, patch: Partial<RoomDoor>) =>
-    setRoom(r => ({
-      ...r, doors: r.doors.map(d => {
-        if (d.id !== id) return d;
-        const n = { ...d, ...patch };
-        n.length = Math.min(n.length, wallLength(r, n.wall));
-        n.offset = clampOffset(r, n.wall, n.offset, n.length);
-        return n;
-      }),
-    }));
-  const updateSpan = (key: 'windows' | 'blockedWalls', i: number, patch: Partial<WallSpan>) =>
-    setRoom(r => ({
-      ...r, [key]: (r[key] ?? []).map((s, j) => {
-        if (j !== i) return s;
-        const n = { ...s, ...patch };
-        n.length = Math.min(n.length, wallLength(r, n.wall));
-        n.offset = clampOffset(r, n.wall, n.offset, n.length);
-        return n;
-      }),
-    }));
-  const removeSpan = (key: 'windows' | 'blockedWalls', i: number) =>
-    setRoom(r => ({ ...r, [key]: (r[key] ?? []).filter((_, j) => j !== i) }));
-
-  const preview: Room | null = hover
-    ? tool === 'door'
-      ? { ...room, doors: [...room.doors, { ...hover, id: 'preview', hinge: 'start', swing: 'in' }] }
-      : tool === 'window' ? { ...room, windows: [...(room.windows ?? []), hover] } : { ...room, blockedWalls: [...(room.blockedWalls ?? []), hover] }
-    : null;
-
+  const add = (span: WallSpan) => {
+    const extra = tool === 'doors' ? { id: `door-${Date.now().toString(36)}`, hinge: 'start', swing: 'in' }
+      : tool === 'windows' ? { sill: 90 } : tool === 'outlets' ? { height: 30 } : {};
+    setRoom({ ...room, [tool]: [...list, { ...span, ...extra }] });
+    setIndex(list.length);
+    setHover(null);
+  };
+  const addInGap = () => {
+    const used = tool === 'blockedWalls' ? list : [...room.doors, ...(room.windows ?? []), ...(room.outlets ?? [])];
+    for (const wall of Object.keys(WALLS) as Wall[]) {
+      for (let offset = 0; offset + current.length <= wallLength(room, wall); offset += 5) {
+        const span = { wall, offset, length: current.length };
+        if (!used.some(s => overlaps(s, span))) { add(span); return; }
+      }
+    }
+    add({ wall: 'top', offset: 0, length: current.length });
+  };
+  const update = (patch: Patch) => {
+    setRoom({ ...room, [tool]: list.map((s, i) => i === index ? fit(room, { ...s, ...patch }) : s) });
+  };
+  const setSize = (key: 'width' | 'depth', v: number) => {
+    const next = { ...room, [key]: v };
+    setRoom({ ...next, doors: room.doors.map(s => fit(next, s)), windows: room.windows?.map(s => fit(next, s)),
+      outlets: room.outlets?.map(s => fit(next, s)), blockedWalls: room.blockedWalls?.map(s => fit(next, s)) });
+  };
+  const highlight = spot && selected && selected.length > 100
+    ? { ...selected, offset: selected.offset + (selected.length - 100) / 2, length: 100 }
+    : hover ?? selected;
+  const band = highlight && spanBand(room, highlight);
   return (
-    <div className="screen">
+    <div className="screen wall-setup" data-guiding={guiding || undefined}>
       <header className="topbar">
         <div className="topbar-left">
-          <button className="brand-btn" type="button" onClick={onHome} title="내 방으로" aria-label="내 방으로"><ArrowLeft className="phone" size={21}/><span className="wide-only">놓아봄</span></button>
+          <button className="brand-btn" type="button" onClick={onHome} aria-label={editing ? '취소' : '내 방으로'}>
+            <ArrowLeft size={21}/><span className="wide-only">{editing ? '취소' : '놓아봄'}</span>
+          </button>
           {title && <span className="room-title">{title}</span>}
         </div>
-        <div className="steps"><b>1. 방 입력</b><span>2. {step2}</span><span>3. 바꿔 보기</span></div>
-        <span className="wide-only" />
+        {editing ? <h2>벽 설정</h2> : <div className="steps"><b>1. 방 입력</b><span>2. {step2}</span><span>3. 바꿔 보기</span></div>}
+        <button ref={helpRef} className="btn icon ghost" type="button" aria-label="벽 설정 튜토리얼" title="벽 설정 안내"
+          onClick={() => { scrollBeforeTour.current = window.scrollY; setHover(null); setTour('windows'); }}><CircleHelp size={20}/></button>
       </header>
       <div className="layout">
         <section className="canvas-card">
           <div className="canvas-frame">
-            <svg ref={svgRef} viewBox={roomViewBox(room)} className="room-svg setup"
-              onPointerMove={e => setHover(spanAt(e.clientX, e.clientY))}
+            <svg ref={svgRef} viewBox={roomViewBox(room)} className="room-svg setup" aria-label="벽을 눌러 위치 추가"
+              onPointerMove={e => { if (!guiding && e.pointerType === 'mouse') setHover(targetAt(e.clientX, e.clientY)?.span ?? null); }}
               onPointerLeave={() => setHover(null)}
-              onClick={e => { const s = spanAt(e.clientX, e.clientY); if (s) addAt(s); }}>
-              <RoomDefs />
-              <RoomFloor room={room} />
-              <g opacity={hover ? 0.6 : 1}><RoomOpenings room={preview ?? room} /></g>
-              <g pointerEvents="none" opacity={0.75}>
-                {furniture.map(f => <FurnitureShape key={f.id} f={f} state="normal" selected={false} />)}
+              onClick={e => {
+                if (guiding) return;
+                const target = targetAt(e.clientX, e.clientY);
+                if (!target) return;
+                if (target.match < 0) add(target.span);
+                else { setIndex(target.match); setHover(null); }
+              }}>
+              <RoomDefs/>
+              <RoomFloor room={room}/>
+              <g pointerEvents="none" opacity=".66">
+                {furniture.map(f => <FurnitureShape key={f.id} f={f} state="normal" selected={false}/>)}
               </g>
-              <text x={room.width / 2} y={room.depth / 2} textAnchor="middle" className="dim">{room.width} × {room.depth} cm</text>
+              <RoomOpenings room={spot && !draft[tool]?.length ? { ...room, [tool]: [] } : room}/>
+              {spot && band && !draft[tool]?.length && <rect x={band.x} y={band.y} width={band.w} height={band.h}
+                rx={3} fill="#ffe9a7" stroke="#16624f" strokeWidth={2.5} strokeDasharray="5 3"/>}
+              {spot && band && <rect data-guide-target role="button" tabIndex={0} aria-label={current.label + ' 위치'}
+                className="wall-spot" x={band.x} y={band.y} width={band.w} height={band.h} rx={3}
+                fill="transparent" stroke="transparent" strokeWidth={36} vectorEffect="non-scaling-stroke"
+                onClick={nextTour} onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nextTour(); }
+                }}/>}
+              {!spot && band && <rect key={tool + index} className={hover ? undefined : 'wall-selection'} x={band.x-2} y={band.y-2} width={band.w+4} height={band.h+4} rx={4}
+                fill={hover ? '#ffd36599' : 'none'} stroke="#16624f" strokeWidth={2.5} strokeDasharray={hover ? '5 3' : undefined}/>}
+              {!furniture.length && <text x={room.width/2} y={room.depth/2} textAnchor="middle" className="dim">{room.width} × {room.depth} cm</text>}
             </svg>
           </div>
-          <p className="hint">벽을 눌러 {tool === 'door' ? '방문' : tool === 'window' ? '창문' : '못 쓰는 벽 구간'}을 놓아요.</p>
+          <p className="hint">벽을 톡 눌러 <b>{current.label}</b> 위치를 {list.length ? '추가하거나 선택해요.' : '추가해요.'}</p>
         </section>
-
         <aside className="panel">
-          <div className="group">
+          {!editing && <div className="group">
             <span className="label">방 크기</span>
-            <div className="row">
-              <NumberField label="가로" value={room.width} min={150} max={1000} onChange={v => setSize('width', v)} />
-              <NumberField label="세로" value={room.depth} min={150} max={1000} onChange={v => setSize('depth', v)} />
+            <div className="wall-fields">
+              <NumberField label="가로" value={room.width} min={150} max={1000} onChange={v => setSize('width', v)}/>
+              <NumberField label="세로" value={room.depth} min={150} max={1000} onChange={v => setSize('depth', v)}/>
             </div>
-            {scanned && <p className="help">스캔한 치수는 추정값이에요. 방문 위치를 짚고 다음 단계에서 가구를 확인해 주세요.</p>}
-            {furniture.length > 0 && <p className="help">방 크기를 줄이면 벽 밖으로 나간 가구는 다음 단계에서 다시 옮겨 주세요.</p>}
+            {scanned && <p className="help">스캔한 치수는 추정값이에요. 방문 위치를 짚고 가구를 확인해 주세요.</p>}
+            {furniture.length > 0 && <p className="help">방을 줄이면 벽 밖으로 나간 가구는 다시 옮겨 주세요.</p>}
+          </div>}
+          <div ref={toolTabs} className="wall-tools tab-slide" role="group" aria-label="벽에 놓을 것">
+            {tools.map(t => {
+              const Icon = TOOLS[t].icon;
+              const count = room[t]?.length ?? 0;
+              return <button key={t} type="button" aria-pressed={tool === t} aria-label={TOOLS[t].label}
+                data-guide-target={tour === t || undefined}
+                onClick={() => { if (guiding) nextTour(); else { setTool(t); setIndex(0); setHover(null); } }}>
+                <Icon size={21}/>{TOOLS[t].label}{count > 0 && <small>{count}</small>}
+              </button>;
+            })}
           </div>
-
-          <div className="group">
-            <span className="label">벽에 놓을 것</span>
-            <div className="seg" role="group">
-              {(['door', 'window', 'blocked'] as Tool[]).map(t => (
-                <button key={t} type="button" aria-pressed={tool === t} onClick={() => setTool(t)}>
-                  {t === 'door' ? '방문' : t === 'window' ? '창문 (선택)' : '못 쓰는 벽 (선택)'}
-                </button>
-              ))}
+          <div className="wall-list">
+            {list.map((_, i) => <button type="button" key={i} aria-pressed={index === i}
+              onClick={() => setIndex(i)}>{current.label} {i+1}</button>)}
+            <button type="button" onClick={addInGap} aria-label={current.label + ' 추가'}><Plus size={15}/>추가</button>
+          </div>
+          {selected && <div className="wall-item" key={tool+index}>
+            <div className="item-head">
+              <select value={selected.wall} aria-label="벽 선택" onChange={e => update({ wall: e.target.value as Wall })}>
+                {Object.entries(WALLS).map(([wall, name]) => <option key={wall} value={wall}>{name}</option>)}
+              </select>
+              <button className="link" type="button" onClick={() => {
+                setRoom({ ...room, [tool]: list.filter((_, i) => i !== index) });
+                setIndex(Math.max(0, index-1));
+              }}><Trash2 size={15}/>지우기</button>
             </div>
-          </div>
-
-          <div className="group">
-            {room.doors.length > 0 && <span className="label">방문</span>}
-            {room.doors.length === 0 && <p className="help">방문을 하나 이상 놓아 주세요.</p>}
-            {room.doors.map((d, i) => (
-              <div className="item" key={d.id}>
-                <div className="item-head"><b>방문 {i + 1}</b><span className="muted">{WALL_NAME[d.wall]}</span>
-                  <button className="link" type="button" onClick={() => setRoom(r => ({ ...r, doors: r.doors.filter(x => x.id !== d.id) }))}>지우기</button></div>
-                <div className="row">
-                  <NumberField label="폭" value={d.length} min={50} max={200} onChange={v => updateDoor(d.id, { length: v })} />
-                  <NumberField label="벽 끝에서" value={d.offset} max={1000} onChange={v => updateDoor(d.id, { offset: v })} />
-                </div>
-                <div className="row">
-                  <div className="seg small">
-                    <button type="button" aria-pressed={d.swing === 'in'} onClick={() => updateDoor(d.id, { swing: 'in' })}>안으로 열림</button>
-                    <button type="button" aria-pressed={d.swing === 'out'} onClick={() => updateDoor(d.id, { swing: 'out' })}>밖으로 열림</button>
-                  </div>
-                  <button className="btn small" type="button" onClick={() => updateDoor(d.id, { hinge: d.hinge === 'start' ? 'end' : 'start' })}>경첩 반대로</button>
-                </div>
+            <div className="wall-measures" data-guide-target={sizes || undefined} role="group" aria-label={current.label + ' 치수'}>
+              <div className="wall-fields" inert={sizes}>
+                <NumberField label={selected.wall === 'top' || selected.wall === 'bottom' ? '왼쪽 끝에서' : '위쪽 끝에서'}
+                  value={selected.offset} max={wallLength(room, selected.wall)-selected.length} onChange={offset => update({ offset })}/>
+                <NumberField label="폭" value={selected.length} min={current.min}
+                  max={Math.min(wallLength(room, selected.wall), door ? 200 : 1000)} onChange={length => update({ length })}/>
+                {tool === 'windows' && <NumberField label="창 아래 높이" value={room.windows?.[index]?.sill ?? 90}
+                  max={200} onChange={sill => update({ sill })}/>}
+                {outlet && <NumberField label="중심 높이" value={outlet.height} min={5} max={235} onChange={height => update({ height })}/>}
               </div>
-            ))}
-          </div>
-
-          {(['windows', 'blockedWalls'] as const).map(key => (room[key] ?? []).length > 0 && (
-            <div className="group" key={key}>
-              <span className="label">{key === 'windows' ? '창문' : '못 쓰는 벽 구간'}</span>
-              {(room[key] ?? []).map((s, i) => (
-                <div className="item" key={i}>
-                  <div className="item-head"><b>{key === 'windows' ? '창문' : '구간'} {i + 1}</b><span className="muted">{WALL_NAME[s.wall]}</span>
-                    <button className="link" type="button" onClick={() => removeSpan(key, i)}>지우기</button></div>
-                  <div className="row">
-                    <NumberField label="폭" value={s.length} min={20} max={1000} onChange={v => updateSpan(key, i, { length: v })} />
-                    <NumberField label="벽 끝에서" value={s.offset} max={1000} onChange={v => updateSpan(key, i, { offset: v })} />
-                  </div>
-                </div>
-              ))}
+              {outlet && <label className="check" inert={sizes}><input type="checkbox" checked={outlet.warn !== false}
+                onChange={e => update({ warn: e.target.checked })}/>가구가 콘센트를 가리면 알려주기</label>}
             </div>
-          ))}
-
-          <button className="btn primary big" type="button" disabled={room.doors.length === 0} onClick={() => onNext(room)}>
-            다음: {step2}
-          </button>
+            {tool === 'blockedWalls' && <input className="text" aria-label="비울 곳 이름" placeholder="라디에이터 등 이름 입력" maxLength={24}
+              value={room.blockedWalls?.[index]?.name ?? ''} onChange={e => update({ name: e.target.value })}/>}
+            {door && <div className="row">
+              <div className="seg small">
+                <button type="button" aria-pressed={door.swing === 'in'} onClick={() => update({ swing: 'in' })}>안으로</button>
+                <button type="button" aria-pressed={door.swing === 'out'} onClick={() => update({ swing: 'out' })}>밖으로</button>
+              </div>
+              <button className="btn small" type="button" onClick={() => update({ hinge: door.hinge === 'start' ? 'end' : 'start' })}>경첩 반대로</button>
+            </div>}
+          </div>}
+          <p className="help">{current.hint}</p>
+          <div className="wall-submit">
+            {error ? <p role="alert">{error}</p> : !room.doors.length && <p className="help">방문을 하나 이상 놓아 주세요.</p>}
+            {editing && <button type="button" className="btn" onClick={onHome}>취소</button>}
+            <button type="button" className="btn primary big" disabled={!!error || !room.doors.length} onClick={() => onNext(draft)}>
+              {editing ? '벽 설정 적용' : '다음: ' + step2}
+            </button>
+          </div>
         </aside>
       </div>
+      {tour && <WallTutorial step={tour} room={draft} onNext={nextTour} onClose={endTour}/>}
     </div>
   );
 }

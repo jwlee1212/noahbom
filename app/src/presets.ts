@@ -1,4 +1,4 @@
-import type { Furniture, FurnitureKind } from '@noahbom/engine';
+import { KIND_NAMES, type Furniture, type FurnitureKind } from '@noahbom/engine';
 
 export interface Preset {
   label: string;
@@ -24,6 +24,36 @@ export const PRESETS: Record<FurnitureKind, Preset[]> = {
     { label: '120cm', width: 120, depth: 60 },
     { label: '140cm', width: 140, depth: 70 },
   ],
+  sofa: [
+    { label: '2인용', width: 150, depth: 82 },
+    { label: '1인용', width: 85, depth: 80 },
+    { label: '3인용', width: 210, depth: 90 },
+  ],
+  table: [
+    { label: '기본', width: 90, depth: 50 },
+    { label: '미니', width: 60, depth: 40 },
+    { label: '와이드', width: 120, depth: 60 },
+  ],
+  tvstand: [
+    { label: '120cm', width: 120, depth: 40 },
+    { label: '160cm', width: 160, depth: 40 },
+    { label: '200cm', width: 200, depth: 45 },
+  ],
+  bookshelf: [
+    { label: '60cm', width: 60, depth: 30 },
+    { label: '80cm', width: 80, depth: 30 },
+    { label: '120cm', width: 120, depth: 35 },
+  ],
+  nightstand: [
+    { label: '기본', width: 40, depth: 35 },
+    { label: '슬림', width: 30, depth: 30 },
+    { label: '와이드', width: 55, depth: 40 },
+  ],
+  chair: [
+    { label: '기본', width: 45, depth: 48 },
+    { label: '미니', width: 38, depth: 40 },
+    { label: '와이드', width: 55, depth: 55 },
+  ],
   wardrobe: [
     { label: '여닫이 60', width: 60, depth: 60, doorType: 'hinged' },
     { label: '여닫이 80', width: 80, depth: 60, doorType: 'hinged' },
@@ -34,10 +64,16 @@ export const PRESETS: Record<FurnitureKind, Preset[]> = {
   ],
 };
 
-export const KIND_LABEL: Record<FurnitureKind, string> = { bed: '침대', desk: '책상', wardrobe: '옷장' };
+export const KIND_LABEL = KIND_NAMES;
+export const CATEGORIES = {
+  기본: ['bed', 'desk', 'wardrobe'],
+  거실: ['sofa', 'table', 'tvstand'],
+  '수납·의자': ['bookshelf', 'nightstand', 'chair'],
+} as const satisfies Record<string, readonly FurnitureKind[]>;
+export type Category = keyof typeof CATEGORIES;
 
 export function presetName(kind: FurnitureKind, p: Preset): string {
-  return kind === 'desk' ? `${p.label} 책상` : kind === 'bed' ? `${p.label} 침대` : `${p.label} 옷장`;
+  return `${p.label} ${KIND_LABEL[kind]}`;
 }
 
 /** 같은 종류가 이미 있으면 "책상 2"처럼 번호를 붙인다. */

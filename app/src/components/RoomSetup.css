@@ -1,0 +1,68 @@
+.wall-setup .brand-btn,.wall-setup .wall-item .link {display:flex;align-items:center;gap:5px}
+.wall-setup .panel {gap:14px}
+.wall-setup .canvas-frame {background-color:#e4f1df;--floor:#ffe6bb;--floor-line:#efd09d;--wall:#c58c5c}
+.wall-setup .hint {text-align:center}
+.wall-setup .hint b {color:var(--navy)}
+.wall-tools {display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.wall-tools button,.wall-list button {display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;border:0;background:#f2f1e9;color:var(--navy);border-radius:15px;font:400 15px var(--font-display)}
+.wall-tools button {flex-direction:column;position:relative;min-height:68px}
+.wall-tools button[aria-pressed=true] {background:#ffe19a;box-shadow:inset 0 0 0 2px #f3bc43;color:#523810}
+.wall-tools small {position:absolute;right:3px;top:3px;border-radius:50%;background:white;min-width:17px;line-height:17px;font-size:12px}
+.wall-list {display:flex;flex-wrap:wrap;gap:5px}
+.wall-list button {min-height:35px;padding:4px 12px;border-radius:22px}
+.wall-list button[aria-pressed=true] {background:var(--navy);color:white}
+.wall-list button:last-child {border:1px dashed #83ae9d;background:none}
+.wall-item {display:grid;gap:10px;padding:12px;border-radius:17px;background:#f4f4ec}
+.wall-item .item-head select {margin:0;padding:5px 9px;border-radius:10px;background:white;color:var(--navy);font:400 16px var(--font-display);border:1px solid var(--line);min-height:36px}
+.wall-item .link {color:var(--bad);min-height:36px}
+.wall-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.wall-fields:has(>:nth-child(3)) {grid-template-columns:repeat(3,minmax(0,1fr))}
+.wall-fields .num {min-width:0}
+.wall-fields .num-box {padding:0 8px;min-height:40px}
+.wall-fields .num-box em {white-space:nowrap;flex:none}
+.wall-fields .num-box input {flex:1;width:100%;min-width:0;font-size:16px}
+.wall-submit {display:flex;gap:8px;flex-wrap:wrap;position:sticky;bottom:0;padding:6px 0;background:var(--surface)}
+.wall-submit p {width:100%;margin:0;font-size:13px}
+.wall-submit [role=alert] {color:var(--bad)}
+.wall-submit .btn.primary {flex:1}
+.wall-submit .btn:not(.primary) {padding-inline:20px}
+@media(max-width:900px) {
+  .wall-setup .topbar {position:relative}
+  .wall-setup .canvas-card {position:sticky;top:0;z-index:2;background:var(--bg)}
+  .wall-setup .room-svg.setup {max-height:min(33svh,360px)}
+  .wall-setup .layout .panel {gap:10px;padding-block:14px var(--safe)}
+  .wall-setup .topbar:has(h2) {display:flex;justify-content:space-between}
+  .wall-setup .topbar h2 {white-space:nowrap}
+  .wall-setup .canvas-card .hint {padding:0 0 5px}
+  .wall-setup .layout {gap:6px}
+  .wall-setup .wall-tools button {min-height:57px}
+  .wall-setup .wall-submit {position:static;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  .wall-setup .wall-item input {scroll-margin-top:calc(33svh + 65px)}
+}
+@media(max-height:500px) {
+  .wall-setup .canvas-card {position:static}
+  .wall-setup .wall-item input {scroll-margin-top:20px}
+}
+.wall-measures {display:grid;gap:10px;border-radius:11px}
+.wall-setup .topbar .btn.icon {flex:none;border:none;background:none;color:var(--navy)}
+.wall-setup[data-guiding] [data-guide-target] {outline:none}
+.wall-setup[data-guiding] .room-svg {pointer-events:none}
+.wall-setup[data-guiding] .wall-spot {pointer-events:all;cursor:pointer}
+.wall-setup[data-guiding] .canvas-card,.wall-setup[data-guiding] .topbar {position:static}
+.wall-setup[data-guiding] .wall-submit {position:static}
+.wall-setup[data-guiding] .wall-measures {background:#f4f4ec}
+.wall-setup[data-guiding] .guide-ring:has(+ .guide-coach .guide-next)>svg {display:none}
+html:has(.wall-setup[data-guiding]) {overflow:hidden}
+@media (max-width:900px) {
+  .wall-setup .topbar:has(h2) .topbar-left {flex:1}
+  .wall-setup .topbar:has(h2) h2 {margin-right:4px}
+}
+.wall-setup .wall-measures[data-guide-target] {scroll-margin-bottom:24px}
+@media (max-height:460px) and (min-width:500px) {
+  .wall-setup .guide-coach {width:min(560px,calc(100vw - 24px))}
+  .wall-setup .guide-coach .noa {width:16%;height:86px}
+  .wall-setup .guide-bubble {padding:4px 14px 10px}
+  .wall-setup .guide-bubble strong {font-size:18px}
+  .wall-setup .guide-bubble p {font-size:13px;margin-top:1px}
+  .wall-setup .guide-next {min-height:36px;margin-top:4px}
+}

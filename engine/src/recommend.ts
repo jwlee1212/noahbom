@@ -1,7 +1,7 @@
 import { DEFAULT_CRITERIA, type Criteria } from './criteria.js';
 import { evaluate, fixtureRect } from './evaluate.js';
 import { doorClearance, furnitureClearances } from './actions.js';
-import { backContact, doorFrontRect, footprint, spanOverlapLength } from './furniture.js';
+import { KIND_NAMES, reachesWindow, backContact, doorFrontRect, footprint, spanOverlapLength } from './furniture.js';
 import { EPS, polygonBounds, polygonOutsideRect, polygonsOverlap, rectToPolygon, rectsOverlap } from './geometry.js';
 import { withJosa } from './korean.js';
 import type { Furniture, FurnitureKind, FurnitureSources, Issue, Layout, Polygon, Rect, Room, Rotation, Wall } from './types.js';
@@ -33,6 +33,8 @@ export interface SizeChoice {
 export interface RecommendItem {
   id: string;
   kind: FurnitureKind;
+  tone?: Furniture['tone'];
+  height?: number;
   name?: string;
   /** 가진 가구(크기 고정). */
   owned?: boolean;
@@ -93,7 +95,7 @@ export interface RecommendResult {
 const BACK: Record<Wall, Rotation> = { top: 0, right: 90, bottom: 180, left: 270 };
 const WALLS: Wall[] = ['top', 'right', 'bottom', 'left'];
 const WALL_INDEX: Record<Wall, number> = { top: 0, right: 1, bottom: 2, left: 3 };
-const KIND_WORD: Record<FurnitureKind, string> = { bed: '침대', desk: '책상', wardrobe: '옷장' };
+
 /** 창 앞 이 깊이 안에 높은 가구가 있으면 창을 가린다(evaluate와 같은 값). */
 const WINDOW_DEPTH = 30;
 /** 방문 앞 이 깊이는 비워 둔다(드나드는 자리). */
@@ -160,7 +162,7 @@ function wallLen(room: Room, w: Wall): number {
 }
 
 function sizeLabel(kind: FurnitureKind, s: SizeChoice): string {
-  return `${s.label ?? `${s.width}cm`} ${KIND_WORD[kind]}`;
+  return `${s.label ?? `${s.width}cm`} ${KIND_NAMES[kind]}`;
 }
 
 function sortedSizes(sizes: SizeChoice[]): SizeChoice[] {
@@ -227,6 +229,8 @@ function place(room: Room, item: RecommendItem, size: SizeChoice, wall: Wall, s:
   else { x = room.width - w; y = s; }
   const f: Furniture = { id: item.id, kind: item.kind, width: size.width, depth: size.depth, x, y, rotation };
   if (item.name) f.name = item.name;
+  if (item.tone) f.tone = item.tone;
+  if (item.height != null) f.height = item.height;
   if (item.kind === 'wardrobe') f.doorType = size.doorType ?? 'hinged';
   if (item.owned) f.owned = true;
   f.src = { ...(item.src ?? {}), pos: 'planned' };
@@ -260,12 +264,7 @@ function makeCand(ctx: Ctx, items: RecommendItem[], sizes: SizeChoice[][], item:
     for (const b of ctx.bodies) if (boxesTouch(cl.box, b.rect) && polygonsOverlap(cl.poly, b.poly)) return null;
     for (const o of ctx.clearances) if (boxesTouch(cl.box, o.box) && polygonsOverlap(cl.poly, o.poly)) return null;
   }
-  const back = backContact(ctx.room, f, ctx.c.wallContact);
-  if (back) {
-    for (const bw of ctx.room.blockedWalls ?? []) if (spanOverlapLength(bw, back.wall, back.from, back.to) > EPS) return null;
-  }
-  const tall = ctx.c.tallKinds.includes(f.kind);
-  const windowBlocked = tall && ctx.windowStrips.some(w => rectsOverlap(body, w));
+  const windowBlocked = ctx.windowStrips.some((w, i) => reachesWindow(f, ctx.room.windows![i]!, ctx.c.tallKinds) && rectsOverlap(body, w));
   const { r0, masks } = rectMask(ctx.g, body);
   return { f, item, size, wall, s, body, bodyPoly, cls, windowBlocked, byWindow: deskByWindow(ctx.room, f, ctx.c), r0, masks };
 }
@@ -331,6 +330,28 @@ function kindWeight(w: Weights, kind: FurnitureKind): number {
   return kind === 'bed' ? w.bed : kind === 'desk' ? w.desk : w.wardrobe;
 }
 
+/** 서로 마주 보고 중심선이 가까운 소파와 TV장을 우선한다. */
+function viewingScore(layout: Layout): number {
+  const tvs = layout.furniture.filter(f => f.kind === 'tvstand');
+  if (!tvs.length) return 0;
+  let best = 0;
+  for (const sofa of layout.furniture) {
+    if (sofa.kind !== 'sofa') continue;
+    const a = footprint(sofa);
+    for (const tv of tvs) {
+      if (Math.abs(sofa.rotation - tv.rotation) !== 180) continue;
+      const b = footprint(tv);
+      const inFront = [b.y >= a.y+a.h, b.x+b.w <= a.x, b.y+b.h <= a.y, b.x >= a.x+a.w][sofa.rotation/90];
+      if (!inFront) continue;
+      const offset = sofa.rotation % 180 === 0
+        ? Math.abs(a.x+a.w/2 - b.x-b.w/2)
+        : Math.abs(a.y+a.h/2 - b.y-b.h/2);
+      best = Math.max(best, 1 - offset / ((sofa.width+tv.width)/2));
+    }
+  }
+  return best;
+}
+
 interface Scored {
   opt: RecommendOption;
   cands: Cand[];
@@ -363,7 +384,10 @@ export function recommend(input: RecommendInput): RecommendResult {
       ...fixed.flatMap(f => furnitureClearances(f, c)).map(cl => shape(cl.polygon)),
       ...room.doors.map(d => doorClearance(room, d, c)).filter((x): x is NonNullable<typeof x> => !!x).map(cl => shape(cl.polygon)),
     ],
-    keepClear: room.doors.map(d => doorFrontRect(room, d, 0, DOOR_KEEP)),
+    keepClear: [
+      ...room.doors.map(d => doorFrontRect(room, d, 0, DOOR_KEEP)),
+      ...(room.blockedWalls ?? []).map(bw => doorFrontRect(room, bw, 0, c.wallContact + 2 * EPS)),
+    ],
     windowStrips: (room.windows ?? []).map(w => doorFrontRect(room, w, 0, WINDOW_DEPTH)),
   };
 
@@ -523,6 +547,7 @@ export function recommend(input: RecommendInput): RecommendResult {
     const passage = ev.passageWidth;
     let total = w.passage * (passage === null ? 0 : clamp01((passage - c.passageWidth) / 60));
     total += w.floor * (ev.freeFloor.w * ev.freeFloor.h) / roomArea;
+    total += 1.5 * viewingScore(layout);
     const metrics: OptionMetrics = {
       passage, freeFloor: ev.freeFloor, sizes: {}, walls: {}, windowBlocked: 0,
       warnings: ev.issues.filter(i => i.verdict === 'uncertain' || (i.verdict === 'tight' && i.type === 'clearance')).length,
@@ -543,7 +568,8 @@ export function recommend(input: RecommendInput): RecommendResult {
       }
     }
     metrics.windowBlocked = ev.issues.filter(i => i.type === 'window').length;
-    total -= 0.3 * metrics.windowBlocked + 0.05 * metrics.warnings;
+    const coveredOutlets = ev.issues.filter(i => i.type === 'outlet').length;
+    total -= 0.3 * (metrics.windowBlocked + coveredOutlets) + 0.05 * metrics.warnings;
     return { layout, score: total, metrics, highlights: [] };
   };
 
@@ -680,6 +706,7 @@ function sizeWord(s: SizeChoice): string {
 
 function highlights(o: RecommendOption, items: RecommendItem[], priority: Priority): string[] {
   const kinds: FurnitureKind[] = priority === 'desk' ? ['desk', 'bed', 'wardrobe'] : ['bed', 'desk', 'wardrobe'];
+  for (const { kind } of items) if (!kinds.includes(kind)) kinds.push(kind);
   const parts: string[] = [];
   for (const k of kinds) {
     for (const it of items.filter(i => i.kind === k)) {
@@ -688,6 +715,7 @@ function highlights(o: RecommendOption, items: RecommendItem[], priority: Priori
     }
   }
   const extra: string[] = [];
+  if (viewingScore(o.layout) > .5) extra.push('소파와 TV장이 마주 봐요');
   if (o.metrics.passage !== null) extra.push(o.metrics.passage >= 100 ? '통로 넉넉해요' : `통로 ${o.metrics.passage}cm`);
   extra.push(`빈 바닥 ${Math.round(o.metrics.freeFloor.w)}×${Math.round(o.metrics.freeFloor.h)}cm`);
   return [parts.join(' · '), extra.join(' · ')].filter(Boolean);
@@ -705,7 +733,7 @@ function reasonsFor(a: RecommendOption, b: RecommendOption, items: RecommendItem
     if (sa.width !== sb.width || sa.depth !== sb.depth) {
       const big: 0 | 1 = sa.width * sa.depth > sb.width * sb.depth ? 0 : 1;
       const [sBig, sSmall] = big === 0 ? [sa, sb] : [sb, sa];
-      out.push({ option: big, weight: 3, text: `${name(big)}은 ${withJosa(KIND_WORD[it.kind], '이/가')} 더 커요 (${sizeWord(sBig)} · ${sizeWord(sSmall)})` });
+      out.push({ option: big, weight: 3, text: `${name(big)}은 ${withJosa(KIND_NAMES[it.kind], '이/가')} 더 커요 (${sizeWord(sBig)} · ${sizeWord(sSmall)})` });
     } else if (it.kind === 'wardrobe' && (sa.doorType ?? 'hinged') !== (sb.doorType ?? 'hinged')) {
       const sl: 0 | 1 = sa.doorType === 'sliding' ? 0 : 1;
       out.push({ option: sl, weight: 2, text: `${name(sl)}은 옷장이 슬라이딩이라 앞 공간을 덜 써요` });
@@ -740,7 +768,7 @@ function reasonsFor(a: RecommendOption, b: RecommendOption, items: RecommendItem
   if (!out.length) {
     const first = items.find(it => a.metrics.walls[it.id] !== b.metrics.walls[it.id]);
     out.push(first
-      ? { option: 0, weight: 1, text: `A안은 ${withJosa(KIND_WORD[first.kind], '을/를')} ${WALL_WORD[a.metrics.walls[first.id]!]} 벽에, B안은 ${WALL_WORD[b.metrics.walls[first.id]!]} 벽에 두어요` }
+      ? { option: 0, weight: 1, text: `A안은 ${withJosa(KIND_NAMES[first.kind], '을/를')} ${WALL_WORD[a.metrics.walls[first.id]!]} 벽에, B안은 ${WALL_WORD[b.metrics.walls[first.id]!]} 벽에 두어요` }
       : { option: 0, weight: 1, text: '두 안은 가구 자리가 조금씩 달라요' });
   }
   return out.sort((x, y) => y.weight - x.weight).slice(0, 3).map(({ option, text }) => ({ option, text }));

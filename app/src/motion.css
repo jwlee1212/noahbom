@@ -1,0 +1,115 @@
+:root {
+  --settle: cubic-bezier(.2,.78,.27,1);
+  --spring: cubic-bezier(.22,1.45,.43,1);
+}
+
+/* Welcome illustration. Each wrapper moves in its own SVG coordinate space. */
+@keyframes place-piece {
+  0% {opacity:0; transform:translateY(-23px) scale(.92)}
+  62% {opacity:1; transform:translateY(2px) scale(1.02,.96)}
+  82% {transform:translateY(-1px) scale(.995,1.015)}
+  100% {opacity:1; transform:none}
+}
+@keyframes sparkle-turn {
+  0%, 80%, 100% {transform:scale(1); opacity:1}
+  87% {transform:scale(.52) rotate(-15deg); opacity:.65}
+  94% {transform:scale(1.15) rotate(8deg)}
+}
+@keyframes greet {
+  0% {opacity:0; transform:translateY(14px) rotate(6deg) scale(.92)}
+  58% {opacity:1; transform:translateY(-3px) rotate(-4deg) scale(1.02)}
+  82% {transform:rotate(1.5deg)}
+}
+@keyframes underline {from {scale:0 1}}
+.intro .intro-piece {transform-box:fill-box;transform-origin:center bottom;animation:place-piece .44s var(--settle) backwards}
+.intro .intro-desk {animation-delay:.07s}
+.intro .intro-bed {animation-delay:.16s}
+.intro .intro-plant {animation-delay:.24s}
+.intro .host {transform-origin:50% 95%;animation:greet .52s .28s var(--settle) backwards}
+.intro .intro-stars path {transform-box:fill-box;transform-origin:center;animation:sparkle-turn 4.6s -3.1s ease-in-out infinite}
+.intro .intro-stars path:nth-child(2) {animation-delay:-2.8s}
+.intro .intro-stars path:nth-child(3) {animation-delay:-2.5s}
+.pitch em:after {transform-origin:left;animation:underline .43s .16s var(--settle) backwards}
+.cta svg,.start-card>svg,.try-demo>svg,.studio .feedback>svg {transition:translate .2s var(--spring)}
+@media (hover:hover) {
+  :is(.cta,.start-card,.try-demo,.studio .feedback):hover>svg {translate:3px 0}
+}
+
+/* Button feedback and panel entrances. Keep the tappable surface in place while dragging. */
+@keyframes lift-in {from {opacity:0;translate:0 10px}}
+@keyframes nudge-in {from {opacity:.3;translate:0 5px}}
+@keyframes pop-icon {
+  0% {scale:.82;rotate:-6deg}
+  55% {scale:1.13;rotate:4deg}
+  100% {scale:1;rotate:0deg}
+}
+:is(.btn,.cta,.try-demo,.chip-btn,.wall-edit,.wall-list button,.guide-next,.sheet-toggle) {
+  transition:transform .19s var(--spring),background-color .15s ease-out,box-shadow .15s ease-out;
+}
+:is(.btn,.cta,.try-demo,.chip-btn,.wall-edit,.wall-list button,.guide-next,.sheet-toggle):not(:disabled):active {
+  transform:scale(.955);transition-duration:.07s;
+}
+.start-cards>.start-card,.start>.try-demo,.room-grid>.room-card {animation:lift-in .32s var(--settle) backwards}
+.start-cards>:nth-child(2),.room-grid>:nth-child(2) {animation-delay:45ms}
+.start>.try-demo,.room-grid>:nth-child(3) {animation-delay:90ms}
+@media (max-width:600px) {
+  @keyframes sheet-in {from {translate:0 48px;opacity:.1}}
+  .modal {animation:sheet-in .28s var(--settle)}
+}
+
+/* The slider follows each tab's actual width, including localized labels and safe-area padding. */
+.tab-slide {position:relative;isolation:isolate;--tab-color:var(--navy);--tab-radius:22px}
+.tab-slide[style]::before {
+  content:"";position:absolute;left:0;top:0;pointer-events:none;
+  width:var(--tab-w);height:var(--tab-h);border-radius:var(--tab-radius);
+  background:var(--tab-color);transform:translate(var(--tab-x),var(--tab-y));
+  transition:transform .26s var(--settle),width .22s var(--settle);
+}
+.tab-slide>button {position:relative;transition:color .16s,background-color .17s}
+.tab-slide[style]>button[aria-pressed=true] {background:transparent;box-shadow:none}
+.tool-dock.tab-slide {--tab-color:#ffdf88;--tab-radius:20px}
+.wall-tools.tab-slide {--tab-color:#ffe19a;--tab-radius:15px}
+.wall-tools.tab-slide::before {box-shadow:inset 0 0 0 2px #f3bc43}
+.wall-tools.tab-slide>button:not([aria-pressed=true]) {background:#6558290c}
+.screen:not([data-guiding]) :is(.tool-dock,.wall-tools)>button[aria-pressed=true]>svg,
+.tone-picker button[aria-pressed=true]>span,.wall-tools small {animation:pop-icon .29s var(--settle)}
+.studio:not([data-guiding]) .panel>:is(.chosen,.sizes,.analysis,.saved,.moves-panel),
+.wall-setup:not([data-guiding]) .wall-item,.issue-detail,.saves>li {animation:lift-in .22s var(--settle)}
+.studio:not([data-guiding]) .tiles button {animation:nudge-in .24s var(--settle) backwards;transition:box-shadow .12s}
+.studio:not([data-guiding]) .tiles button:nth-child(2) {animation-delay:35ms}
+.studio:not([data-guiding]) .tiles button:nth-child(3) {animation-delay:70ms}
+.studio .tiles button:active .tiny-art {transform:translateY(2px) scale(.93)}
+.studio .tiles .tiny-art {transition:transform .18s var(--settle)}
+.studio .feedback b {display:block;animation:nudge-in .2s var(--settle)}
+.studio .furn .bump :is(rect,path,circle,ellipse,polygon):not(.slide,.hit) {transition:fill .2s ease-out,stroke .2s ease-out}
+.studio .carry svg {animation:pop-icon .2s var(--settle)}
+@keyframes stamp {from {stroke-width:5;opacity:.2;scale:1.12} 60% {scale:.98}}
+.wall-setup:not([data-guiding]) .wall-selection {
+  transform-box:fill-box;transform-origin:center;animation:stamp .3s var(--settle);pointer-events:none;
+}
+
+@media(max-width:900px) {
+  .tool-dock.tab-slide {--tab-radius:16px}
+  .studio:not([data-guiding]) .layout {transition:grid-template-rows .26s var(--settle)}
+  .studio .canvas-card {transition:grid-template-rows .26s var(--settle),gap .26s var(--settle)}
+  .studio .feedback {min-height:0;overflow:hidden;transition:opacity .14s,translate .2s var(--settle),visibility .14s}
+}
+
+/* Tutorial rings snap to the real target. Only the halo and message animate. */
+@keyframes halo {from {inset:-4px;opacity:.95} to {inset:-16px;opacity:0}}
+.guide-ring::after {
+  content:"";position:absolute;inset:-4px;border-radius:inherit;
+  border:2px solid #ffe697;pointer-events:none;animation:halo .55s ease-out forwards;
+}
+.guide-copy {animation:nudge-in .23s var(--settle)}
+.guide-coach>.noa {transform-origin:center bottom;animation:greet .37s var(--settle)}
+.guide-bubble {animation:lift-in .23s var(--settle)}
+.guide-ring>svg {animation:noa-tap 1.25s ease-in-out infinite}
+
+/* The app preference overrides the operating system in both directions. */
+@media (prefers-reduced-motion:reduce) {
+  html:not([data-motion=full]) *, html:not([data-motion=full]) *::before, html:not([data-motion=full]) *::after {animation:none!important;transition:none!important}
+  html:not([data-motion=full]) :is(.sparkle,.tok-mark), html:not([data-motion=full]) .guide-ring::after {display:none}
+}
+html[data-motion=reduce] *, html[data-motion=reduce] *::before, html[data-motion=reduce] *::after {animation:none!important;transition:none!important}
+html[data-motion=reduce] :is(.sparkle,.tok-mark), html[data-motion=reduce] .guide-ring::after {display:none}

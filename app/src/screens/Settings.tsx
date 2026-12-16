@@ -70,6 +70,10 @@ export function Settings() {
 
         <section className="card">
           <h2>안내</h2>
+          <Toggle label="다음 편집 때 가구 배치 안내 보기" desc="편집 화면의 물음표를 눌러도 다시 볼 수 있어요."
+            checked={!prefs.editorTourSeen} onChange={v => setPrefs({ editorTourSeen: !v })} />
+          <Toggle label="다음 벽 설정 때 안내 보기" desc="방 입력이나 벽 설정 화면의 물음표로 다시 볼 수 있어요."
+            checked={!prefs.wallTourSeen} onChange={v => setPrefs({ wallTourSeen: !v })} />
           <p className="help">판정은 입력한 치수와 정해 둔 기준(통로 60cm, 의자 뺄 자리 70cm 등)으로 계산해요. 실제와 다를 수 있으니 빠듯한 곳은 줄자로 다시 재 주세요.</p>
           {import.meta.env.DEV && <p className="help">개발 모드 · <Link to="/dev/mailbox">개발용 메일함</Link></p>}
         </section>

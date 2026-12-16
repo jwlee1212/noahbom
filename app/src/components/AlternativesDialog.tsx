@@ -28,7 +28,7 @@ export function AlternativesDialog({ room, working, onApply, onClose }: {
       room,
       fixed: working.furniture.filter(f => f.locked),
       items: movable.map(f => ({
-        id: f.id, kind: f.kind, owned: true, ...(f.name ? { name: f.name } : {}),
+        id: f.id, kind: f.kind, tone: f.tone, height: f.height, owned: true, ...(f.name ? { name: f.name } : {}),
         sizes: [{ width: f.width, depth: f.depth, ...(f.doorType ? { doorType: f.doorType } : {}) }],
       })),
       priority,

@@ -1,4 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
+import { CategoryTabs } from '../components/FurnitureTray';
 import { ObjectArt } from '../components/StudioArt';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -8,28 +9,28 @@ import {
 import type { Pick, PickMode, PlanState } from '../lib/doc';
 import { track } from '../lib/events';
 import { runRecommend } from '../lib/recommendClient';
-import { KIND_LABEL, PRESETS } from '../presets';
+import { CATEGORIES, KIND_LABEL, PRESETS, type Category } from '../presets';
 import { Mascot } from '../components/Mascot';
 import { NumberField } from '../components/NumberField';
 import { OptionsView, Progress } from '../components/OptionsView';
 import { PlanSvg } from '../components/PlanSvg';
 
-const KINDS: FurnitureKind[] = ['bed', 'desk', 'wardrobe'];
+const KINDS = Object.values(CATEGORIES).flat();
+const getPick = (plan: PlanState, k: FurnitureKind): Pick => plan.picks[k] ?? { mode: 'none' };
 const MODE_LABEL: Record<PickMode, string> = { own: '가져갈 가구', buy: '새로 살 가구', none: '안 넣어요' };
 /** 가져갈 가구를 고르면 처음 채워 둘 크기. */
-const OWN_DEFAULT: Record<FurnitureKind, Pick> = {
-  bed: { mode: 'own', width: 110, depth: 200 },
-  desk: { mode: 'own', width: 120, depth: 60 },
-  wardrobe: { mode: 'own', width: 80, depth: 60, doorType: 'hinged' },
-};
+function ownDefault(k: FurnitureKind) {
+  const { width, depth, doorType } = PRESETS[k][CATEGORIES.기본.some(kind => kind === k) ? 1 : 0]!;
+  return { width, depth, doorType };
+}
 
 export function itemsOf(plan: PlanState): RecommendItem[] {
-  return KINDS.filter(k => plan.picks[k].mode !== 'none').map(k => {
-    const p = plan.picks[k];
+  return KINDS.filter(k => getPick(plan, k).mode !== 'none').map(k => {
+    const p = getPick(plan, k);
     if (p.mode === 'own') {
       return {
         id: k, kind: k, owned: true,
-        sizes: [{ width: p.width ?? OWN_DEFAULT[k].width!, depth: p.depth ?? OWN_DEFAULT[k].depth!, ...(k === 'wardrobe' ? { doorType: p.doorType ?? 'hinged' } : {}) }],
+        sizes: [{ width: p.width ?? ownDefault(k).width, depth: p.depth ?? ownDefault(k).depth, ...(k === 'wardrobe' ? { doorType: p.doorType ?? 'hinged' } : {}) }],
       };
     }
     return { id: k, kind: k, sizes: PRESETS[k].map(pr => ({ width: pr.width, depth: pr.depth, label: pr.label, ...(pr.doorType ? { doorType: pr.doorType } : {}) })) };
@@ -46,6 +47,7 @@ export function EmptyRoomPlanner({ room, plan, title, status, onHome, onPlanChan
   onBack: () => void;
   onChoose: (layout: Layout, how: 'A' | 'B' | 'manual') => void;
 }) {
+  const [category, setCategory] = useState<Category>('기본');
   const [progress, setProgress] = useState<number | null>(null);
   const [result, setResult] = useState<RecommendResult | null>(null);
   const [error, setError] = useState(false);
@@ -68,7 +70,7 @@ export function EmptyRoomPlanner({ room, plan, title, status, onHome, onPlanChan
       setResult(res);
       track('recommend', {
         ms: Math.round(performance.now() - t0), options: res.options.length, priority: plan.priority, failure: !!res.failure,
-        picks: KINDS.map(k => plan.picks[k].mode[0]).join(''),
+        picks: KINDS.map(k => getPick(plan, k).mode[0]).join(''),
       });
     }, () => { setProgress(null); setError(true); });
   };
@@ -104,15 +106,19 @@ export function EmptyRoomPlanner({ room, plan, title, status, onHome, onPlanChan
             <h2>이 방에 넣을 가구를 골라 주세요</h2>
             <p className="help">가져갈 가구는 크기를 넣고, 새로 살 가구는 여러 규격을 다 시험해서 두 가지 배치를 추천해요.</p>
           </div>
-          {KINDS.map(k => {
-            const p = plan.picks[k];
+          <div className="group">
+            <CategoryTabs category={category} onCategory={setCategory}/>
+            <span className="help">선택한 가구 {items.length}개 · {items.map(it => KIND_LABEL[it.kind]).join(', ') || '없음'}</span>
+          </div>
+          {CATEGORIES[category].map(k => {
+            const p = getPick(plan, k);
             return (
               <div key={k} className={`group card pick ${p.mode}`}>
                 <div className="item-head"><ObjectArt kind={k}/><b>{KIND_LABEL[k]}</b></div>
                 <div className="seg small" role="group" aria-label={`${KIND_LABEL[k]} 어떻게 할지`}>
                   {(['own', 'buy', 'none'] as PickMode[]).map(m => (
                     <button key={m} type="button" aria-pressed={p.mode === m}
-                      onClick={() => setPick(k, m === 'own' ? { ...OWN_DEFAULT[k], ...(p.width ? { width: p.width, depth: p.depth } : {}), mode: 'own' } : { ...p, mode: m })}>
+                      onClick={() => setPick(k, m === 'own' ? { ...ownDefault(k), ...(p.width ? { width: p.width, depth: p.depth } : {}), mode: 'own' } : { ...p, mode: m })}>
                       {MODE_LABEL[m]}
                     </button>
                   ))}
@@ -120,8 +126,8 @@ export function EmptyRoomPlanner({ room, plan, title, status, onHome, onPlanChan
                 {p.mode === 'own' && (
                   <>
                     <div className="row">
-                      <NumberField label="폭" value={p.width ?? OWN_DEFAULT[k].width!} min={30} max={400} onChange={v => setPick(k, { ...p, width: v })} />
-                      <NumberField label={k === 'bed' ? '길이' : '깊이'} value={p.depth ?? OWN_DEFAULT[k].depth!} min={30} max={400} onChange={v => setPick(k, { ...p, depth: v })} />
+                      <NumberField label="폭" value={p.width ?? ownDefault(k).width} min={30} max={400} onChange={v => setPick(k, { ...p, width: v })} />
+                      <NumberField label={k === 'bed' ? '길이' : '깊이'} value={p.depth ?? ownDefault(k).depth} min={30} max={400} onChange={v => setPick(k, { ...p, depth: v })} />
                     </div>
                     {k === 'wardrobe' && (
                       <div className="seg small" role="group" aria-label="옷장 문">

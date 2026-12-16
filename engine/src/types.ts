@@ -14,6 +14,19 @@ export interface WallSpan {
   length: number;
 }
 
+export interface RoomWindow extends WallSpan {
+  /** 바닥에서 창 아래까지(cm). */
+  sill?: number;
+}
+export interface Outlet extends WallSpan {
+  /** 바닥에서 콘센트 중앙까지(cm). */
+  height: number;
+  warn?: boolean;
+}
+export interface BlockedWall extends WallSpan {
+  name?: string;
+}
+
 export interface RoomDoor extends WallSpan {
   id: string;
   /** 경첩이 구간의 어느 끝에 있는지. start = offset 쪽 끝. */
@@ -69,14 +82,16 @@ export interface Room {
   depth: number;
   doors: RoomDoor[];
   src?: RoomSources;
-  windows?: WallSpan[];
+  windows?: RoomWindow[];
+  outlets?: Outlet[];
   /** 라디에이터·콘센트 앞처럼 가구 등면을 붙이면 안 되는 벽 구간. */
-  blockedWalls?: WallSpan[];
+  blockedWalls?: BlockedWall[];
   /** 붙박이장처럼 바닥을 차지하는 고정 요소. */
   fixtures?: Fixture[];
 }
 
-export type FurnitureKind = 'bed' | 'desk' | 'wardrobe';
+export type FurnitureKind = 'bed' | 'desk' | 'wardrobe' | 'sofa' | 'table' | 'tvstand' | 'bookshelf' | 'nightstand' | 'chair';
+export type FurnitureTone = 'cream' | 'sage' | 'peach' | 'walnut';
 
 /**
  * 회전은 시계 방향. 0이면 가구의 등이 위쪽(top 벽 쪽)에 있고 앞면이 아래(+y)를 본다.
@@ -87,7 +102,9 @@ export type Rotation = 0 | 90 | 180 | 270;
 export interface Furniture {
   id: string;
   kind: FurnitureKind;
-  /** 화면과 문장에 쓰는 이름. 없으면 종류 이름(침대·책상·옷장)을 쓴다. */
+  /** 가구별 색상. 지정하지 않으면 기본 마감을 따른다. */
+  tone?: FurnitureTone;
+  /** 화면과 문장에 쓰는 이름. 없으면 종류 이름을 쓴다. */
   name?: string;
   /** 등면을 따라 잰 폭(cm). 침대는 머리 쪽 폭. */
   width: number;
@@ -172,6 +189,7 @@ export type IssueType =
   | 'clearance' // 동작(문 열기·의자 빼기)이 막히거나 다른 동작과 함께 할 수 없음
   | 'passage' // 문에서 가구 앞까지 지나갈 길
   | 'tight' // 오차 범위 안이라 판정이 바뀔 수 있음(예전 '빠듯함')
+  | 'outlet' // 콘센트 앞 가림
   | 'window' // 높은 가구가 창을 가림
   | 'blockedWall'; // 못 쓰는 벽 구간에 등면을 붙임
 

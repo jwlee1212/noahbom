@@ -1,4 +1,7 @@
 import { DEFAULT_CRITERIA, chairOf, footprint, leafLayout, type Furniture, type Verdict } from '@noahbom/engine';
+import type { CSSProperties } from 'react';
+import { isExtra, TONES } from '../furnitureDesign';
+import { ExtraFurniture } from './ExtraFurniture';
 import { furnitureMatrix } from '../geom';
 import { MarkGlyph, type Mark } from '../verdict';
 
@@ -6,7 +9,7 @@ import { MarkGlyph, type Mark } from '../verdict';
  * 앞면 높이(cm, 그림용). 살짝 기울인 탑뷰라서 윗면은 이만큼 납작하게 눌러 그리고,
  * 그 아래에 앞면을 붙인다. 판정은 바닥 자리(footprint) 그대로 하므로 그림 전체는 자리 안에 들어간다.
  */
-const FRONT: Record<Furniture['kind'], number> = { bed: 12, desk: 12, wardrobe: 24 };
+const FRONT: Partial<Record<Furniture['kind'], number>> = { bed: 12, desk: 12, wardrobe: 24 };
 
 /** bad·warn은 예전 두 단계(끌 때 빨강/초록 등). 판정(Verdict)을 그대로 넣으면 판정별 색·모양으로 그린다. */
 export type ShapeState = 'normal' | 'bad' | 'warn' | 'ok' | Verdict;
@@ -264,10 +267,18 @@ function WardrobeFace({ f, x, y, w, h, motion }: FaceProps) {
 /* ───────────── 합치기 ───────────── */
 
 export function FurnitureShape({ f, state, selected, pose }: Props) {
+  const tone = f.tone && TONES[f.tone];
+  const style = tone ? {
+    '--bed-head': tone.dark, '--bed-frame': tone.wood, '--front-bed': tone.wood,
+    '--blanket': tone.fabric, '--blanket-turn': tone.wood, '--blanket-side': tone.accent, '--blanket-stitch': tone.accent,
+    '--desk': tone.wood, '--desk-grain': tone.dark, '--front-desk': tone.dark,
+    '--chair': tone.accent, '--chair-back': tone.dark, '--chair-seat': tone.fabric,
+    '--wardrobe': tone.wood, '--wardrobe-top': tone.fabric, '--wardrobe-door': tone.wood, '--front-wardrobe': tone.dark,
+  } as CSSProperties : undefined;
   const angles = pose?.leaves ?? [];
   const motion = f.doorType === 'sliding' ? !!pose?.slide : angles.some(a => a > 0);
   const fp = footprint(f);
-  const h = Math.min(FRONT[f.kind], fp.h * 0.4);
+  const h = Math.min(FRONT[f.kind] ?? 0, fp.h * 0.4);
   const k = (fp.h - h) / fp.h;
   const squash = `translate(0 ${fp.y}) scale(1 ${k}) translate(0 ${-fp.y}) ${furnitureMatrix(f)}`;
   const plan = furnitureMatrix(f);
@@ -275,10 +286,11 @@ export function FurnitureShape({ f, state, selected, pose }: Props) {
   const outline = state !== 'normal' ? OUTLINE[state] : selected ? 'var(--navy)' : 'none';
   const mark = markOf(state);
   return (
-    <g>
+    <g style={style}>
       {/* 책상 다리 사이처럼 빈 곳을 눌러도 집히도록 바닥 자리 전체를 잡는 영역 */}
       <rect className="hit" x={fp.x} y={fp.y} width={fp.w} height={fp.h} fill="transparent" />
       {f.kind === 'desk' && <g transform={plan}><Chair f={f} {...(pose?.chair !== undefined ? { reach: pose.chair } : {})} /></g>}
+      {isExtra(f.kind) && <g transform={plan}><ExtraFurniture model={{ ...f, kind: f.kind }}/></g>}
       <g transform={squash}>
         {f.kind === 'bed' && <BedTop f={f} />}
         {f.kind === 'desk' && <DeskTop f={f} />}
@@ -289,7 +301,7 @@ export function FurnitureShape({ f, state, selected, pose }: Props) {
         {f.kind === 'desk' && <DeskFace {...face} />}
         {f.kind === 'wardrobe' && <WardrobeFace {...face} />}
         {/* 윗면과 앞면이 만나는 모서리의 밝은 선 */}
-        {f.kind !== 'desk' && <path d={`M${fp.x + 4} ${face.y + 0.8}H${fp.x + fp.w - 4}`} stroke="var(--highlight)" strokeWidth={1.2} strokeLinecap="round" />}
+        {h > 0 && f.kind !== 'desk' && <path d={`M${fp.x + 4} ${face.y + 0.8}H${fp.x + fp.w - 4}`} stroke="var(--highlight)" strokeWidth={1.2} strokeLinecap="round" />}
       </g>
       {f.kind === 'wardrobe' && f.doorType !== 'sliding' && <g transform={plan} pointerEvents="none"><WardrobeLeaves f={f} angles={angles} /></g>}
       {outline !== 'none' && (
