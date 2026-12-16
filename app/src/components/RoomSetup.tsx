@@ -9,6 +9,7 @@ import { getPrefs, setPrefs } from '../lib/prefs';
 import { useTabSlide } from './useTabSlide';
 import { WallTutorial, wallPreview, type WallStep } from './WallTutorial';
 import './RoomSetup.css';
+import { RoomProgress } from './RoomProgress';
 
 const TOOLS = {
   doors: { label: '방문', icon: DoorOpen, length: 80, min: 50, hint: '문이 열리는 방향과 경첩 위치도 바꿀 수 있어요.' },
@@ -142,7 +143,7 @@ export function RoomSetup({ initial, furniture = [], scanned, onNext, onHome, st
           </button>
           {title && <span className="room-title">{title}</span>}
         </div>
-        {editing ? <h2>벽 설정</h2> : <div className="steps"><b>1. 방 입력</b><span>2. {step2}</span><span>3. 바꿔 보기</span></div>}
+        {editing ? <h2>벽 설정</h2> : <RoomProgress step={1} furniture={step2}/>}
         <button ref={helpRef} className="btn icon ghost" type="button" aria-label="벽 설정 튜토리얼" title="벽 설정 안내"
           onClick={() => { scrollBeforeTour.current = window.scrollY; setHover(null); setTour('windows'); }}><CircleHelp size={20}/></button>
       </header>
@@ -182,7 +183,10 @@ export function RoomSetup({ initial, furniture = [], scanned, onNext, onHome, st
         </section>
         <aside className="panel">
           {!editing && <div className="group">
-            <span className="label">방 크기</span>
+            <div className="journey-wall-intro">
+              <h1>방 치수를 입력해요</h1>
+              <p className="help">벽 안쪽부터 벽 안쪽까지 잰 길이를 cm로 적고, 방문 위치를 확인해 주세요.</p>
+            </div>
             <div className="wall-fields">
               <NumberField label="가로" value={room.width} min={150} max={1000} onChange={v => setSize('width', v)}/>
               <NumberField label="세로" value={room.depth} min={150} max={1000} onChange={v => setSize('depth', v)}/>

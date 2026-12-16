@@ -226,6 +226,7 @@ export function RoomPage({ id }: { id: string }) {
 
   const goPhase = (d: RoomDoc) => {
     replaceDoc(d);
+    window.scrollTo(0, 0);
     markDirty(0);
     track('phase', { to: d.phase });
   };

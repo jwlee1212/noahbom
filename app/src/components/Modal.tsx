@@ -25,7 +25,7 @@ export function Modal({ title, onClose, children, wide, modal, focus = 'first' }
     const prev = document.activeElement as HTMLElement | null;
     const first = focus === 'dialog' ? box.current
       : box.current?.querySelector<HTMLElement>('input, select, textarea, button:not([data-close]), a[href]');
-    first?.focus({ preventScroll: focus === 'dialog' });
+    (first ?? box.current)?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       // 창이 겹쳐 있으면 맨 위 창만 키를 받는다.
       const all = document.querySelectorAll('.modal-back');
@@ -36,7 +36,7 @@ export function Modal({ title, onClose, children, wide, modal, focus = 'first' }
         if (!items.length) return;
         const i = items.indexOf(document.activeElement as HTMLElement);
         if (e.shiftKey && i <= 0) { e.preventDefault(); items[items.length - 1]!.focus(); }
-        else if (!e.shiftKey && i === items.length - 1) { e.preventDefault(); items[0]!.focus(); }
+        else if (!e.shiftKey && (i === -1 || i === items.length - 1)) { e.preventDefault(); items[0]!.focus(); }
       }
     };
     window.addEventListener('keydown', onKey, true);

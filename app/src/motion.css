@@ -11,9 +11,9 @@
   100% {opacity:1; transform:none}
 }
 @keyframes sparkle-turn {
-  0%, 80%, 100% {transform:scale(1); opacity:1}
-  87% {transform:scale(.52) rotate(-15deg); opacity:.65}
-  94% {transform:scale(1.15) rotate(8deg)}
+  0%, 100% {transform:scale(1); opacity:1}
+  38% {transform:scale(.74) rotate(-9deg); opacity:.65}
+  68% {transform:scale(1.14) rotate(6deg)}
 }
 @keyframes greet {
   0% {opacity:0; transform:translateY(14px) rotate(6deg) scale(.92)}
@@ -26,9 +26,9 @@
 .intro .intro-bed {animation-delay:.16s}
 .intro .intro-plant {animation-delay:.24s}
 .intro .host {transform-origin:50% 95%;animation:greet .52s .28s var(--settle) backwards}
-.intro .intro-stars path {transform-box:fill-box;transform-origin:center;animation:sparkle-turn 4.6s -3.1s ease-in-out infinite}
-.intro .intro-stars path:nth-child(2) {animation-delay:-2.8s}
-.intro .intro-stars path:nth-child(3) {animation-delay:-2.5s}
+.intro .intro-stars path {transform-box:fill-box;transform-origin:center;animation:sparkle-turn .84s .32s ease-in-out both}
+.intro .intro-stars path:nth-child(2) {animation-delay:.42s}
+.intro .intro-stars path:nth-child(3) {animation-delay:.52s}
 .pitch em:after {transform-origin:left;animation:underline .43s .16s var(--settle) backwards}
 .cta svg,.start-card>svg,.try-demo>svg,.studio .feedback>svg {transition:translate .2s var(--spring)}
 @media (hover:hover) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, ChevronRight } from 'lucide-react';
+import { ArrowRight, ChevronRight, Play } from 'lucide-react';
 import { errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { demoDoc } from '../lib/doc';
@@ -43,15 +43,17 @@ export function Welcome() {
     <header><Wordmark/>{!auth.offline && <Link to="/login">로그인 <ChevronRight size={15}/></Link>}</header>
     <div className="intro-body">
       <div className="pitch">
+        <p className="journey-kicker">내 방 가구 배치 시뮬레이터</p>
         <h1>옮기기 전에,<br/>내 방에 <em>놓아봄</em></h1>
-        <p>가구를 이리저리 놓아 보고<br/>바꾼 방을 3D로 걸어 봐요.</p>
+        <p>내 방 치수로 가구를 배치하고,<br/>문이 열리는지, 지나다닐 수 있는지 확인해요.</p>
       </div>
       <Diorama host/>
       <div className="entry">
-        {error && <p className="notice error">{error}</p>}
-        <button className="cta" onClick={() => void demo()} disabled={busy}>예시 방으로 바로 체험하기<ArrowRight size={22}/></button>
-        <Link className="btn big" to="/scan">내 방 스캔 가져오기</Link>
-        <button className="btn big" onClick={start}>{auth.browsing ? '내 방으로 가기' : '내 방 직접 그리기'}</button>
+        {error && <p className="notice error" role="alert">{error}</p>}
+        <button className="cta" type="button" disabled={busy} onClick={start}>{auth.browsing ? '내 방으로 가기' : '내 방 만들기'}<ArrowRight size={20}/></button>
+        <button className="btn big journey-demo" type="button" aria-busy={busy} disabled={busy} onClick={() => void demo()}>
+          <Play size={17} aria-hidden="true"/>{busy ? '예시 방 여는 중…' : '치수 없이 예시 방 체험'}
+        </button>
         {auth.offline ? <button className="link" onClick={() => void auth.refresh()}>로그인 연결 다시 시도</button> :
           <span>다른 기기에서도 이어 하려면 <Link to="/signup">회원가입</Link></span>}
       </div>

@@ -1,0 +1,109 @@
+/* Shared hierarchy for creating, configuring and comparing a room. */
+.journey-kicker, .pitch .journey-kicker {
+  display:flex; align-items:center; gap:7px; margin:0 0 5px; color:var(--navy);
+  font-size:13px; font-weight:760; letter-spacing:-.025em;
+}
+.journey-sr {
+  position:absolute; width:1px; height:1px; padding:0; overflow:hidden;
+  clip-path:inset(50%); white-space:nowrap;
+}
+:is(.intro,.start,.planner-journey,.studio,.wall-setup,.finish) :is(button,a,input,select):focus-visible {
+  outline:2px solid var(--navy); outline-offset:3px;
+}
+.intro-body {gap:25px 0}
+.intro-body>.diorama {padding:12px; border-radius:50%; background:radial-gradient(ellipse at center,#f4e9c9 0%,#f4e9c9 15%,#f4e9c900 69%)}
+.intro-body .entry {align-items:stretch; gap:10px}
+.journey-demo {background:transparent; color:var(--navy)}
+.intro-body .entry>span {text-align:center; padding-top:3px}
+.start-head {gap:8px; margin-bottom:1px}
+.start-card {min-height:116px}
+.start-card .diorama {width:25%; max-width:102px}
+.start-card b {line-height:1.32}
+.start .scan-entry {background:var(--surface-2)}
+.start .try-demo {min-height:76px}
+.start .try-demo img,.start .scan-entry img {width:56px;height:56px}
+.start-card[aria-busy=true],.try-demo[aria-busy=true] {opacity:.7;cursor:progress}
+
+.journey-steps {justify-self:center; max-width:100%}
+.journey-steps ol {list-style:none; padding:0; margin:0; display:flex; align-items:center; justify-content:center; gap:clamp(2px,1vw,12px)}
+.journey-steps li {
+  display:flex; align-items:center; gap:6px; padding:5px 9px;
+  border-radius:999px; white-space:nowrap; color:var(--muted);
+  font-size:clamp(11px,1.4vw,13px); font-weight:610;
+}
+.journey-steps li[aria-current=step] {color:var(--navy); background:#e3efe4; font-weight:780}
+.journey-step-number {
+  display:grid; place-items:center; width:20px; height:20px; border-radius:50%;
+  color:var(--navy); background:var(--surface); border:1px solid var(--line); font-variant-numeric:tabular-nums;
+}
+.journey-steps li[aria-current=step] .journey-step-number {background:var(--navy); border-color:var(--navy); color:var(--surface)}
+.journey-steps li[data-done] .journey-step-number {background:#e3efe4; border-color:#cddfcf}
+.journey-wall-intro h1 {font-size:23px; margin:0 0 3px}
+
+.planner-journey {--planner-sidebar:minmax(370px,425px)}
+.planner-input {grid-template-columns:minmax(0,1fr) var(--planner-sidebar)}
+.planner-input h1 {font-size:clamp(23px,3vw,30px); line-height:1.25}
+.planner-input .panel,.planner-outcome .option-card {box-shadow:var(--lift); border-radius:22px}
+.planner-room-label {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px; color:var(--navy)}
+.planner-room-label span,.planner-action span {font-size:13px; color:var(--muted)}
+.planner-canvas .plan-svg {touch-action:pan-y}
+.planner-secondary {display:flex; flex-wrap:wrap; justify-content:space-between; gap:1px 12px}
+.planner-secondary button {display:flex; align-items:center; gap:4px; min-height:44px}
+.planner-journey .pick {border-radius:16px}
+.planner-journey .pick:is(.own,.buy) {background:#f0f6ee; border-color:#c9dbce}
+.planner-journey .pick .seg button {white-space:normal; line-height:1.22; padding-inline:4px; min-height:44px}
+.planner-action {
+  grid-column:2; position:sticky; bottom:12px; z-index:2; display:flex; align-items:center; justify-content:space-between;
+  gap:10px; background:var(--surface); border:1px solid var(--line); border-radius:18px; padding:9px 11px; box-shadow:0 7px 24px #3835221c;
+}
+.planner-action .btn {min-height:48px; white-space:nowrap}
+.planner-action .btn:not(:disabled) {background:var(--tape)}
+.planner-action .btn:disabled {opacity:1; background:var(--surface-2); border-color:var(--line); color:var(--muted); box-shadow:none}
+.planner-outcome {width:min(100%,920px); padding:clamp(18px,4vw,42px) clamp(14px,3vw,28px) var(--safe); margin-inline:auto; display:grid; gap:18px}
+.planner-view-head {display:grid; gap:4px}
+.planner-view-head h1 {font-size:clamp(26px,5vw,40px); line-height:1.2; text-wrap:balance}
+.planner-outcome .option-card .btn {margin-top:auto; min-height:46px}
+.planner-outcome .option-card .plan-svg {max-height:40svh; touch-action:pan-y}
+.planner-outcome .option-card:only-child {grid-column:1/-1}
+.planner-outcome .option-tabs button {min-height:44px}
+.planner-outcome-actions .btn, .finish-actions .btn {min-height:46px}
+.planner-journey .progress {overflow:hidden}
+@keyframes journey-arrive {from {opacity:0;translate:0 7px} to {opacity:1;translate:0 0}}
+.journey-enter {animation:journey-arrive .22s var(--settle, ease-out) both}
+.planner-journey .progress>div {transition:width .22s var(--settle, ease-out)}
+@media(prefers-reduced-motion:reduce) {
+  html:not([data-motion=full]) .journey-enter {animation:none}
+  html:not([data-motion=full]) .planner-journey .progress>div {transition:none}
+}
+html[data-motion=reduce] .journey-enter {animation:none}
+html[data-motion=reduce] .planner-journey .progress>div {transition:none}
+.finish-actions .btn {flex:1}
+.studio .topbar .btn.primary {white-space:nowrap; flex:none}
+
+@media(max-width:900px) {
+  .topbar .journey-steps {grid-area:2/1/3/3; justify-self:start; min-width:0}
+  .studio .topbar .btn.primary {font-size:12.5px; min-height:38px; margin-left:2px; padding-inline:8px}
+  .studio .sheet-toggle {min-height:40px}
+  .planner-input {padding-bottom:0}
+  .planner-input>.panel {margin-inline:12px}
+  .planner-input .planner-canvas .canvas-frame .plan-svg {max-height:clamp(96px,18dvh,176px)}
+  .planner-input .planner-canvas .noa {max-width:54px; max-height:54px}
+  .planner-action {
+    bottom:0; z-index:4; border-radius:17px 17px 0 0;
+    padding:8px max(14px,env(safe-area-inset-right)) max(9px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+  }
+  .planner-outcome .option-card .plan-svg {max-height:33svh}
+  .planner-journey {scroll-padding-bottom:78px}
+}
+@media(max-width:760px) {
+  .intro-body {gap:12px}
+  .intro-body .diorama {width:min(100%,32svh); margin-bottom:0}
+  .intro .journey-kicker {justify-content:center}
+  .intro-body .entry .cta,.intro-body .entry .btn {min-height:49px}
+}
+@media(max-width:380px) {
+  .journey-steps li {padding-inline:5px; gap:4px}
+  .journey-step-number {width:18px;height:18px}
+  .studio .topbar .btn.icon {width:32px}
+  .studio .topbar .btn.primary {padding-inline:6px; font-size:12px}
+}

@@ -54,7 +54,7 @@ export function FinishSheet({ roomId, roomName, local, session, doc, onWalk, onC
   };
 
   return (
-    <Modal title="마무리" onClose={onClose} wide>
+    <Modal title="배치 비교와 공유" onClose={onClose} wide focus="dialog">
       <div className="finish">
         <div className="finish-compare">
           <figure>
@@ -68,9 +68,9 @@ export function FinishSheet({ roomId, roomName, local, session, doc, onWalk, onC
         </div>
         <ul className="summary-lines">{cmp.summary.map((s, i) => <li key={i}>{s}</li>)}</ul>
         <p className="stat">해결된 불편 <b>{cmp.resolved.length}</b>곳 · 새로 생긴 불편 <b>{cmp.introduced.length}</b>곳</p>
-        <div className="row">
+        <div className="row finish-actions">
           <button className="btn primary" type="button" onClick={() => void exportPng()} disabled={busy}>{busy ? '그리는 중…' : '비교 이미지 저장'}</button>
-          <button className="btn" type="button" onClick={onWalk}>들어가 보기 →</button>
+          <button className="btn" type="button" onClick={onWalk}>3D로 둘러보기</button>
         </div>
         <hr />
         <h3>공유 링크</h3>

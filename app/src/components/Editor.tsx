@@ -28,6 +28,7 @@ import { MeasureGuide } from './MeasureGuide';
 import { NumberField } from './NumberField';
 import { RoomDefs, RoomFloor, RoomOpenings } from './RoomShell';
 import { SizeGuide } from './SizeGuide';
+import { RoomProgress } from './RoomProgress';
 
 interface Props {
   mode: 'setup' | 'edit';
@@ -627,7 +628,7 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
             <button type="button" aria-pressed={view === 'working'} onClick={() => { openDrawer('items'); setView('working'); track('view', { to: 'working' }); }}>바꿔본 방</button>
           </div>
         ) : (
-          <div className="steps"><span>1. 방 입력</span><b>2. 가구 놓기</b><span>3. 바꿔 보기</span></div>
+          <RoomProgress step={2} furniture="가구 놓기"/>
         )}
         <div className="row tight">
           {status}
@@ -637,8 +638,8 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
             title="가구 배치 안내" aria-label="가구 배치 튜토리얼"><CircleHelp size={20}/></button>
           <button className="btn icon" type="button" onClick={undo} disabled={!session.canUndo || readOnly} title="되돌리기 (⌘Z)" aria-label="되돌리기"><Undo2 size={19}/></button>
           <button className="btn icon" type="button" onClick={redo} disabled={!session.canRedo || readOnly} title="다시 하기 (⌘⇧Z)" aria-label="다시 하기"><Redo2 size={19}/></button>
-          {mode === 'edit' && onFinish && !readOnly && <button className="btn primary" onClick={onFinish}>완료</button>}
-          {mode === 'setup' && <button className="btn primary" onClick={onFinishSetup} disabled={!working.furniture.length}>다음</button>}
+          {mode === 'edit' && onFinish && !readOnly && <button className="btn primary" type="button" onClick={onFinish}>비교·공유</button>}
+          {mode === 'setup' && <button className="btn primary" type="button" onClick={onFinishSetup} disabled={!working.furniture.length}>원래 방 저장</button>}
         </div>
       </header>
 
@@ -758,7 +759,7 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
               </g>}
             </svg>
           </div>
-          <button className="feedback" onClick={() => openDrawer('analysis')}>
+          <button type="button" className="feedback" onClick={() => openDrawer('analysis')}>
             <Mascot mood={mood} />
             <span>
               <b key={drag || pickup ? 'moving' : feedback} className={!pickup && heavy ? 'alert-text' : ''}>{feedback}</b>
@@ -961,7 +962,7 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
             onClick={() => { openDrawer('analysis'); if (tour === 'analysis') setTour('return'); }}><ChartNoAxesColumn/>배치 확인</button>
           {mode === 'edit' ? <>
             <button disabled={readOnly} onClick={alternatives}><Sparkles/>추천</button>
-            <button disabled={readOnly} aria-pressed={active === 'saved'} onClick={() => openDrawer('saved')}><Bookmark/>저장</button>
+            <button disabled={readOnly} aria-pressed={active === 'saved'} onClick={() => openDrawer('saved')}><Bookmark/>배치 저장</button>
             {onWalk && <button disabled={readOnly} onClick={onWalk}><Box/>3D 체험</button>}
           </> : <button onClick={onBackToRoom}><ArrowLeft/>방 입력</button>}
         </nav>

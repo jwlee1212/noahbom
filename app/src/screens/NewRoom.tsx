@@ -17,11 +17,12 @@ export function NewRoom() {
   const store = useStore();
   const prefs = usePrefs();
   const { query } = useLocation();
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<'current' | 'empty' | 'demo' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const start = async (kind: 'current' | 'empty' | 'demo') => {
-    setBusy(true); setError(null);
+    if (pending) return;
+    setPending(kind); setError(null);
     try {
       const list = await store.list();
       const doc: RoomDoc = kind === 'demo' ? demoDoc() : newDoc(kind);
@@ -31,7 +32,7 @@ export function NewRoom() {
       navigate(`/rooms/${r.id}`, { replace: true });
     } catch (e) {
       setError(errorText(e));
-      setBusy(false);
+      setPending(null);
     }
   };
 
@@ -41,28 +42,30 @@ export function NewRoom() {
       <main className="start">
         <div className="start-head">
           {query.get('first') && auth.user && <p className="notice ok">가입을 환영해요, {auth.user.nickname}님! 첫 방을 만들어 볼까요?</p>}
-          <h1>어떤 방에서<br/>시작할까요?</h1>
-          <p className="muted">지금 방을 바꿔 보거나 새로 꾸며 보세요.</p>
+          <p className="journey-kicker">내 방 만들기</p>
+          <h1>지금 가구를 그대로 쓸까요?</h1>
+          <p className="muted">지금 방을 옮겨 그리거나, 빈방에 꼭 필요한 가구를 골라 배치를 추천받아요.</p>
         </div>
-        {error && <p className="notice error">{error}</p>}
+        {error && <p className="notice error" role="alert">{error}</p>}
+        {pending && <span className="journey-sr" role="status">방을 준비하고 있어요.</span>}
+        <div className="start-cards">
+          <button className="start-card" type="button" disabled={!!pending} aria-busy={pending === 'current'} onClick={() => void start('current')}>
+            <Diorama/>
+            <span><b>기존 가구가 있어요</b><small>지금 배치를 먼저 저장하고, 가구를 옮겨 전후를 비교해요.</small></span>
+            <ChevronRight size={20}/>
+          </button>
+          <button className="start-card" type="button" disabled={!!pending} aria-busy={pending === 'empty'} onClick={() => void start('empty')}>
+            <Diorama empty/>
+            <span><b>빈방부터 채울래요</b><small>가져갈 가구와 새로 살 가구를 골라 배치를 추천받아요.</small></span>
+            <ChevronRight size={20}/>
+          </button>
+        </div>
         <Link to="/scan" className="scan-entry">
           {prefs.mascot && <img src="/noa/noa-scan.png" alt="" />}
-          <span><b>내 방 스캔 가져오기</b><small>iPhone에서 저장한 방과 책상을 모형으로 확인해요.</small></span>
-          <span aria-hidden>→</span>
+          <span><b>스캔한 방 가져오기</b><small>iPhone에서 저장한 방 스캔 파일이 있다면 여기서 열어요.</small></span>
+          <ChevronRight size={20} aria-hidden="true"/>
         </Link>
-        <div className="start-cards">
-          <button className="start-card" type="button" disabled={busy} onClick={() => void start('current')}>
-            <Diorama/>
-            <span><b>지금 사는 방</b><small>가진 가구를 옮겨 보고<br/>불편한 곳을 찾아요.</small></span>
-            <ChevronRight size={20}/>
-          </button>
-          <button className="start-card" type="button" disabled={busy} onClick={() => void start('empty')}>
-            <Diorama empty/>
-            <span><b>새로운 빈방</b><small>가구를 고르면 두 가지<br/>배치를 추천해 드려요.</small></span>
-            <ChevronRight size={20}/>
-          </button>
-        </div>
-        <button className="try-demo" type="button" disabled={busy} onClick={() => void start('demo')}>
+        <button className="try-demo" type="button" disabled={!!pending} aria-busy={pending === 'demo'} onClick={() => void start('demo')}>
           {prefs.mascot ? <img src="/noa/noa-push.png" alt=""/> : <Sparkles/>}
           <span><small>치수를 몰라도 괜찮아요</small><b>예시 방으로 둘러보기</b></span>
           <ChevronRight size={20}/>
