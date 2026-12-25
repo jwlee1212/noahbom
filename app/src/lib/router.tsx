@@ -1,3 +1,4 @@
+import { scanBridge } from './native';
 import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
 
 /** 아주 작은 경로 라우터(history API). */
@@ -5,6 +6,8 @@ import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach(l => l());
 window.addEventListener('popstate', notify);
+if (scanBridge) window.addEventListener('hashchange', notify);
+const current = () => scanBridge ? location.hash.slice(1) || '/native-scan' : location.pathname + location.search;
 
 let blocker: ((to: string, replace: boolean) => boolean) | null = null;
 /**
@@ -17,7 +20,8 @@ export function setNavigationBlocker(fn: ((to: string, replace: boolean) => bool
 
 export function navigate(to: string, opts: { replace?: boolean } = {}): void {
   if (blocker && blocker(to, !!opts.replace)) return;
-  if (to === location.pathname + location.search) { notify(); return; }
+  if (to === current()) { notify(); return; }
+  if (scanBridge) to = '#' + to;
   if (opts.replace) history.replaceState(null, '', to);
   else history.pushState(null, '', to);
   window.scrollTo(0, 0);
@@ -37,10 +41,11 @@ export interface Loc {
 let cachedKey = '';
 let cached: Loc = { path: '/', query: new URLSearchParams() };
 function snapshot(): Loc {
-  const key = location.pathname + location.search;
+  const key = current();
   if (key !== cachedKey) {
     cachedKey = key;
-    cached = { path: location.pathname, query: new URLSearchParams(location.search) };
+    const url = scanBridge ? new URL(key, 'https://editor.invalid') : location;
+    cached = { path: url.pathname, query: new URLSearchParams(url.search) };
   }
   return cached;
 }
@@ -69,5 +74,5 @@ export function Link({ to, replace, onClick, ...rest }: AnchorHTMLAttributes<HTM
     e.preventDefault();
     navigate(to, replace ? { replace } : {});
   };
-  return <a href={to} onClick={go} {...rest} />;
+  return <a href={scanBridge ? '#' + to : to} onClick={go} {...rest} />;
 }

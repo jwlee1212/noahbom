@@ -1,3 +1,4 @@
+import { scanBridge } from '../lib/native';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api, download, errorText, saveBlob } from '../lib/api';
 import { useAuth, type User } from '../lib/auth';
@@ -64,6 +65,7 @@ export function Settings() {
             <div className="seg small" role="group" aria-label="걷는 속도">
               <button type="button" aria-pressed={prefs.walkSpeed === 'slow'} onClick={() => setPrefs({ walkSpeed: 'slow' })}>천천히</button>
               <button type="button" aria-pressed={prefs.walkSpeed === 'normal'} onClick={() => setPrefs({ walkSpeed: 'normal' })}>보통</button>
+              <button type="button" aria-pressed={prefs.walkSpeed === 'fast'} onClick={() => setPrefs({ walkSpeed: 'fast' })}>빠르게</button>
             </div>
           </div>
         </section>
@@ -225,14 +227,16 @@ function GuestSection({ say }: { say: (t: string) => void }) {
   return (
     <>
       <section className="card">
-        <h2>로그인하지 않았어요</h2>
-        <p className="help">지금 만든 방은 이 기기에만 저장돼요. 가입하면 다른 기기에서도 이어서 하고 공유 링크를 만들 수 있어요. 이 기기의 방은 가입할 때 옮길 수 있어요.</p>
-        <div className="row">
-          <Link className="btn primary" to="/signup">가입하기</Link>
-          <Link className="btn" to="/login">로그인</Link>
-        </div>
+        {scanBridge ? <h2>이 iPhone에만 저장 중이에요</h2> : <>
+          <h2>로그인하지 않았어요</h2>
+          <p className="help">지금 만든 방은 이 기기에만 저장돼요. 가입하면 다른 기기에서도 이어서 하고 공유 링크를 만들 수 있어요. 이 기기의 방은 가입할 때 옮길 수 있어요.</p>
+          <div className="row">
+            <Link className="btn primary" to="/signup">가입하기</Link>
+            <Link className="btn" to="/login">로그인</Link>
+          </div>
+        </>}
       </section>
-      <section className="card">
+      {!scanBridge && <section className="card">
         <h2>사용성 실험</h2>
         <label className="toggle-row">
           <span>
@@ -241,7 +245,7 @@ function GuestSection({ say }: { say: (t: string) => void }) {
           </span>
           <input type="checkbox" role="switch" checked={prefs.guestResearch} onChange={e => setPrefs({ guestResearch: e.target.checked })} />
         </label>
-      </section>
+      </section>}
       <section className="card">
         <h2>이 기기의 방</h2>
         <p className="help">방 {count}개가 이 기기에 있어요.</p>

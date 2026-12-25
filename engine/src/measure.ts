@@ -1,7 +1,7 @@
 import { leafLayout } from './actions.js';
 import { DEFAULT_CRITERIA, type Criteria } from './criteria.js';
 import { shapeOf } from './evaluate.js';
-import { footprint, furnitureName, toWorld } from './furniture.js';
+import { footprint, hasFurnitureDoors, furnitureName, toWorld } from './furniture.js';
 import { EPS, closestPoints, pointRectDistance, signedGap, wallGap } from './geometry.js';
 import type { Issue, Layout, Point, Polygon, Room, ShapeRef } from './types.js';
 
@@ -125,7 +125,7 @@ export function issueFigure(room: Room, layout: Layout, issue: Issue, c: Criteri
     fig.dims.push(useRight
       ? { from: back1, to: side2, label: `${f.kind === 'bed' ? '길이' : '깊이'} ${D}cm`, offset: rightward }
       : { from: back0, to: side1, label: `${f.kind === 'bed' ? '길이' : '깊이'} ${D}cm`, offset: leftward });
-    if (f.kind === 'wardrobe' && f.doorType !== 'sliding' && kinds.has('wardrobeDoor')) {
+    if (hasFurnitureDoors(f) && f.doorType !== 'sliding' && kinds.has('wardrobeDoor')) {
       const leaf = leafLayout(f, c)[0]!;
       const r = Math.round(leaf.u1 - leaf.u0);
       fig.dims.push({ from: toWorld(f, leaf.u0, D), to: toWorld(f, leaf.u1, D), label: `문짝 폭 ${r}cm`, offset: norm({ x: side1.x - back0.x, y: side1.y - back0.y }) });

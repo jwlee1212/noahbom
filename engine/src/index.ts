@@ -1,7 +1,7 @@
 export * from './types.js';
 export { DEFAULT_CRITERIA, type Criteria } from './criteria.js';
 export {
-  KIND_NAMES, furnitureName, footprint, toWorld, accessStrips,
+  KIND_NAMES, HEIGHTS, hasFurnitureDoors, furnitureHeight, furnitureName, footprint, toWorld, accessStrips,
   wallFrame, wallPoint, backContact, doorFrontRect, fixtureRect,
 } from './furniture.js';
 export {
@@ -40,3 +40,4 @@ export { shapeOf } from './evaluate.js';
 export {
   minimalMoves, moveGhost, type MoveCandidate, type MoveSearch, type MoveTrial, type MoveOptions, type MoveDirection,
 } from './moves.js';
+export { stageFurniture } from './batch.js';

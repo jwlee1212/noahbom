@@ -35,7 +35,7 @@
   A00000000000000000000005 = {
    isa = PBXNativeTarget;
    buildConfigurationList = A00000000000000000000012;
-   buildPhases = (A00000000000000000000006);
+   buildPhases = (A00000000000000000000006, A00000000000000000000009);
    buildRules = ();
    dependencies = ();
    fileSystemSynchronizedGroups = (A00000000000000000000007, A00000000000000000000008);
@@ -47,6 +47,16 @@
   A00000000000000000000006 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
   A00000000000000000000007 = {isa = PBXFileSystemSynchronizedRootGroup; path = Scanner; sourceTree = "<group>"; };
   A00000000000000000000008 = {isa = PBXFileSystemSynchronizedRootGroup; path = Geometry; sourceTree = "<group>"; };
+  A00000000000000000000009 = {
+   isa = PBXShellScriptBuildPhase;
+   name = "Bundle room editor";
+   alwaysOutOfDate = 1;
+   buildActionMask = 2147483647;
+   files = ();
+   runOnlyForDeploymentPostprocessing = 0;
+   shellPath = /bin/sh;
+   shellScript = "/bin/sh \"$SRCROOT/bundle-editor.sh\"";
+  };
   A00000000000000000000011 = {
    isa = XCConfigurationList;
    buildConfigurations = (A00000000000000000000013, A00000000000000000000014);
@@ -70,6 +80,7 @@
   A00000000000000000000015 = {
    isa = XCBuildConfiguration;
    buildSettings = {
+    ENABLE_USER_SCRIPT_SANDBOXING = NO;
     CODE_SIGN_STYLE = Automatic;
     GENERATE_INFOPLIST_FILE = YES;
     INFOPLIST_KEY_NSCameraUsageDescription = "바닥과 벽, 책상을 측정해요. 사진과 동영상은 저장하지 않아요.";
@@ -87,6 +98,7 @@
   A00000000000000000000016 = {
    isa = XCBuildConfiguration;
    buildSettings = {
+    ENABLE_USER_SCRIPT_SANDBOXING = NO;
     CODE_SIGN_STYLE = Automatic;
     GENERATE_INFOPLIST_FILE = YES;
     INFOPLIST_KEY_NSCameraUsageDescription = "바닥과 벽, 책상을 측정해요. 사진과 동영상은 저장하지 않아요.";

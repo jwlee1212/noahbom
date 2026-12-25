@@ -1,3 +1,4 @@
+import { HEIGHTS } from '@noahbom/engine';
 import type { Furniture, FurnitureKind, FurnitureTone } from '@noahbom/engine';
 
 export const TONES = {
@@ -20,7 +21,7 @@ export interface Part {
   color: string; radius: number;
 }
 
-export function partsFor(f: Pick<Furniture, 'width' | 'depth' | 'tone'> & { kind: ExtraKind }, base = oak): Part[] {
+export function partsFor(f: Pick<Furniture, 'width' | 'depth' | 'tone' | 'height' | 'doorType'> & { kind: ExtraKind }, base = oak): Part[] {
   const { width: W, depth: D, kind } = f;
   const { wood, dark, fabric, accent } = f.tone && TONES[f.tone] || base;
   const parts: Part[] = [];
@@ -31,7 +32,100 @@ export function partsFor(f: Pick<Furniture, 'width' | 'depth' | 'tone'> & { kind
     for (const z of [3, D-3-size]) for (const x of [3, W-3-size]) block(x, z, 0, size, size, height, dark);
   };
   const books = ['#c8664c', '#719794', '#ffe7b4', '#5d7596', '#d49747'];
+  const H = f.height ?? HEIGHTS[kind];
+  const enamel = f.tone ? wood : '#e9eae7';
+  // These pieces scale with the actual footprint, including narrow custom sizes.
+  const upright = (x: number, y: number, w: number, h: number, color: string, z = D - 2) =>
+    block(x, z, y, w, 1, h, color);
   switch (kind) {
+    case 'fridge':
+    case 'custom': {
+      const fridge = kind === 'fridge';
+      const finish = fridge ? enamel : wood;
+      block(0, 0, 0, W, D - 2, H, finish, 1);
+      if (fridge || f.doorType) {
+        const panels = W > 60 ? 2 : 1;
+        for (let i = 0; i < panels; i++) {
+          const w = W / panels;
+          upright(i*w, 0, w-.5, H, finish);
+          upright(i*w + (i ? w*.09 : w*.87), H*.42, Math.min(2,w*.08), H*.22, '#455559', D-1);
+        }
+        if (fridge) upright(0, H*.32, W, 1, '#64747b', D-1);
+      } else block(0,D-2,0,W,2,H,dark);
+      break;
+    }
+    case 'dresser':
+      block(0,0,0,W,D-2,H,dark);
+      for (let i=0; i<4; i++) {
+        upright(1,i*H/4+1,W-2,H/4-1,wood);
+        upright(W*.36,i*H/4+H/8,W*.28,2,'#ffdb91',D-1);
+      }
+      block(0,0,H-3,W,D,3,wood);
+      break;
+    case 'mirror':
+    case 'vanity': {
+      const vanity = kind === 'vanity', base = vanity ? 74 : 6;
+      if (vanity) { legs(62); block(0,0,62,W,D,12,wood,2); }
+      else block(0,0,0,W,D,base,dark);
+      block(0,0,base,W,4,H-base,wood,2);
+      block(3,4,base+3,W-6,1,H-base-6,'#bddbe3');
+      block(W*.18,5,base+(H-base)*.17,W*.09,1,(H-base)*.67,'#e4f4f3');
+      if (vanity) for (let i=0; i<3; i++) block(W*.66+i*W*.09,D*.52,base,W*.07,D*.16,9+i*3,books[i]!,1);
+      break;
+    }
+    case 'hanger':
+    case 'dryer': {
+      const hanging = kind === 'hanger';
+      for (const x of [1,W-4]) {
+        block(x,0,0,3,D,4,dark);
+        block(x,D/2-2,3,3,4,H-5,accent);
+      }
+      if (hanging) {
+        block(0,D/2-2,H-4,W,4,4,dark);
+        for (let i=0;i<6;i++) {
+          const x = W*(.12+i*.125), length = H*(.43+(i%3)*.09);
+          block(x,D*.46,H-14,2,2,12,dark);
+          block(x-W*.04,D*.1,H-14-length,W*.105,D*.8,length,books[i%5]!,2);
+        }
+      } else {
+        for (const x of [1,W-4]) block(x,0,H-5,3,D,3,dark);
+        for (let i=0;i<6;i++) block(0,i*(D-2)/5,H-2,W,2,2,wood);
+      }
+      break;
+    }
+    case 'cart':
+      for (const z of [0,D-3]) for (const x of [0,W-3]) block(x,z,0,3,3,H,dark);
+      for (const y of [6,H/2,H-5]) block(0,0,y,W,D,5,wood,2);
+      block(W*.12,D*.2,H/2+5,W*.46,D*.6,18,fabric,2);
+      break;
+    case 'washer':
+      block(0,0,0,W,D-2,H,enamel,2);
+      upright(0,H*.79,W,H*.14,'#516469');
+      upright(W*.12,H*.13,W*.76,H*.57,'#344951');
+      upright(W*.2,H*.19,W*.6,H*.45,'#89abb6',D-1);
+      upright(W*.75,H*.83,W*.15,4,'#c6eee5',D-1);
+      break;
+    case 'purifier':
+      block(0,0,0,W,D,H-4,enamel,4);
+      block(2,2,H-4,W-4,D-4,4,'#476060',2);
+      for(let i=1;i<6;i++) block(3,(D-2)*i/6,H-.8,W-6,1,.8,enamel);
+      block(W*.4,D-1,H*.72,W*.2,1,2,'#41b69b');
+      break;
+    case 'piano':
+      for (const x of [1,W-5]) block(x,0,0,4,D,H-12,dark);
+      block(0,0,H-12,W,D,8,dark);
+      block(0,0,H-4,W,D*.42,4,accent);
+      for (let i=0;i<21;i++) {
+        const key = (W-6)/21;
+        block(3+i*key,D*.42,H-4,key-.2,D*.58,2,'#fff9ea');
+        if (![2,6].includes(i%7)) block(3+(i+.75)*key,D*.42,H-2,key*.5,D*.34,2,'#2a3540');
+      }
+      break;
+    case 'dining':
+    case 'bench':
+      legs(H-6);
+      block(0,0,H-6,W,D,6,kind==='bench'?fabric:wood,2);
+      break;
     case 'sofa': {
       const arm = Math.min(14, W * .13);
       const back = Math.min(18, D * .25);

@@ -12,6 +12,8 @@ export type LayoutOp =
   /** 바닥 영역 가운데를 기준으로 돌리고 방 안으로 당긴다. */
   | { type: 'rotate'; id: string; rotation: Rotation }
   | { type: 'add'; furniture: Furniture }
+  | { type: 'addMany'; furniture: Furniture[] }
+  | { type: 'customize'; id: string; name: string; height: number; hinged: boolean }
   | { type: 'remove'; id: string }
   /**
    * 크기를 바꾼다(실측값 입력, 규격 바꾸기). 왼쪽 위 모서리는 그대로(x·y를 주면 그 자리로). source를 주면 값의 출처로 남긴다.
@@ -63,8 +65,8 @@ export class LayoutSession {
   get room(): Room { return this._room; }
 
   /** 벽 정보는 원래 방·작업본·저장본에 공통이며 가구 편집 기록은 유지한다. */
-  updateWalls({ doors, windows, outlets, blockedWalls }: Room): void {
-    this._room = { ...this.room, doors, windows, outlets, blockedWalls };
+  updateWalls({ doors, windows, outlets, blockedWalls, fixtures, interior }: Room): void {
+    this._room = { ...this.room, doors, windows, outlets, blockedWalls, fixtures, interior };
   }
   readonly criteria: Criteria;
   readonly original: Layout;
@@ -126,12 +128,25 @@ export class LayoutSession {
     const find = (id: string) => next.furniture.find(f => f.id === id);
 
     switch (op.type) {
-      case 'add': {
-        if (next.furniture.some(f => f.id === op.furniture.id)) return { result: { ok: false, reason: 'duplicateId' } };
-        const f = { ...op.furniture };
-        if (!f.src?.pos) f.src = { ...(f.src ?? {}), pos: this.positionSource };
-        next.furniture.push(f);
-        return this.checked(next, f);
+      case 'add':
+      case 'addMany': {
+        for (const item of op.type === 'add' ? [op.furniture] : op.furniture) {
+          if (find(item.id)) return { result: { ok: false, reason: 'duplicateId' } };
+          const f = { ...item, src: { ...item.src, pos: item.src?.pos ?? this.positionSource } };
+          const placement = checkPlacement(this.room, next, f);
+          if (!placement.ok) return { result: { ok: false, reason: 'invalidPlacement', placement } };
+          next.furniture.push(f);
+        }
+        return { result: { ok: true }, layout: next };
+      }
+      case 'customize': {
+        const f = find(op.id);
+        if (!f || f.kind !== 'custom') return { result: { ok: false, reason: 'notFound' } };
+        if (f.locked) return { result: { ok: false, reason: 'locked' } };
+        f.name = op.name.trim().slice(0, 24) || '직접 만든 가구';
+        f.height = op.height;
+        if (op.hinged) f.doorType = 'hinged'; else delete f.doorType;
+        return { result: { ok: true }, layout: next };
       }
       case 'remove': {
         const f = find(op.id);

@@ -3,11 +3,13 @@ import type { Fixture, Furniture, RoomWindow, Point, Polygon, Rect, Room, Wall, 
 export const KIND_NAMES = {
   bed: '침대', desk: '책상', wardrobe: '옷장', sofa: '소파', table: '낮은 테이블',
   tvstand: 'TV장', bookshelf: '책장', nightstand: '협탁', chair: '의자',
+  dresser: '서랍장', hanger: '행거', vanity: '화장대', fridge: '냉장고', washer: '세탁기', purifier: '공기청정기', mirror: '전신거울', dryer: '빨래건조대', cart: '이동식 선반', piano: '전자피아노', dining: '식탁', bench: '벤치', custom: '직접 만든 가구',
 } as const;
 
 /** 실제 높이를 모르면 가구 본체의 대표 높이로 가림 가능성을 안내한다. */
-const HEIGHTS: Record<Furniture['kind'], number> = {
+export const HEIGHTS: Record<Furniture['kind'], number> = {
   bed: 60, desk: 74, wardrobe: 203, sofa: 80, table: 37, tvstand: 45, bookshelf: 178, nightstand: 49, chair: 88,
+  dresser: 90, hanger: 165, vanity: 142, fridge: 175, washer: 85, purifier: 65, mirror: 165, dryer: 115, cart: 85, piano: 78, dining: 75, bench: 45, custom: 80,
 };
 export function furnitureHeight(f: Furniture): number {
   return f.height ?? (f.kind === 'tvstand' ? 55 + f.width * .46 : HEIGHTS[f.kind]);
@@ -16,6 +18,10 @@ export function furnitureHeight(f: Furniture): number {
 export function reachesWindow(f: Furniture, win: RoomWindow, tallKinds: readonly string[]): boolean {
   if (win.sill === undefined && f.height === undefined) return tallKinds.includes(f.kind);
   return furnitureHeight(f) > (win.sill ?? 90);
+}
+
+export function hasFurnitureDoors(f: Furniture): boolean {
+  return f.kind === 'wardrobe' || f.kind === 'fridge' || (f.kind === 'custom' && f.doorType === 'hinged');
 }
 
 export function furnitureName(f: Furniture): string {
@@ -58,7 +64,7 @@ function boundsOf(p: Polygon): Rect {
  */
 export function accessStrips(f: Furniture, depth: number): Rect[] {
   const W = f.width, D = f.depth;
-  if (f.kind === 'bed' || f.kind === 'table' || f.kind === 'nightstand') {
+  if (f.kind === 'bed' || f.kind === 'table' || f.kind === 'nightstand' || f.kind === 'dining' || f.kind === 'bench' || f.kind === 'purifier') {
     return [
       ...(f.kind === 'bed' ? [] : [boundsOf(localRect(f, 0, -depth, W, 0))]),
       boundsOf(localRect(f, -depth, 0, 0, D)),

@@ -1,3 +1,4 @@
+import { scanBridge } from '../lib/native';
 import { Plus, Smartphone, ChevronRight } from 'lucide-react';
 import { Diorama } from '../components/StudioArt';
 import { useCallback, useEffect, useState } from 'react';
@@ -62,7 +63,9 @@ export function Rooms() {
         {!auth.user && (
           <div className="banner">
             <Smartphone size={17}/><span>이 기기에만 저장 중이에요</span>
-            <Link className="join" to="/signup">가입하기 <ChevronRight size={14}/></Link>
+            {scanBridge ? (
+              <button type="button" className="link" onClick={() => void scanBridge?.postMessage({ type: 'close' })}>스캐너로 돌아가기</button>
+            ) : <Link className="join" to="/signup">가입하기 <ChevronRight size={14}/></Link>}
           </div>
         )}
         <div className="page-title">

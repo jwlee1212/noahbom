@@ -4,7 +4,33 @@ import UniformTypeIdentifiers
 
 @main
 struct NoahScanApp: App {
-    var body: some Scene { WindowGroup { ScannerView() } }
+    @AppStorage("noahbom.welcomeSeen") private var welcomeSeen = false
+
+    var body: some Scene {
+        WindowGroup {
+            if welcomeSeen || ScannerView.hasDraft {
+                ScannerView()
+            } else {
+                ScrollView {
+                    VStack(spacing: 20) {
+                        Text("놓아봄").font(.headline)
+                        if let path = Bundle.main.path(forResource: "noa-wave", ofType: "png", inDirectory: "Web/noa"),
+                           let image = UIImage(contentsOfFile: path) {
+                            Image(uiImage: image).resizable().scaledToFit()
+                                .frame(maxWidth: 210, maxHeight: 220).accessibilityHidden(true)
+                        }
+                        Text("반가워요! 저는 노아예요.").font(.title.bold())
+                        Text("무거운 가구를 옮기기 전에 내 방 도면에 먼저 놓아 봐요. 방문이 잘 열리는지, 지나다닐 자리가 충분한지 함께 확인해 드릴게요.")
+                        Text("카메라로 방을 재거나 직접 치수를 입력할 수 있어요.").foregroundStyle(.secondary)
+                        Button("시작하기") { welcomeSeen = true }
+                            .buttonStyle(.borderedProminent).controlSize(.large).tint(Color(red: 0.09, green: 0.38, blue: 0.31))
+                    }
+                    .multilineTextAlignment(.center).padding(28).frame(maxWidth: 480)
+                }
+                .defaultScrollAnchor(.center)
+            }
+        }
+    }
 }
 
 private struct Camera: UIViewRepresentable {
@@ -68,6 +94,11 @@ private struct ScannerView: View {
     @State private var status = ""
     @State private var requested = false
     @State private var confirmReset = false
+    private static let draft = ScanDraft(url: URL.applicationSupportDirectory.appendingPathComponent("pending-scan.json"))
+    static var hasDraft: Bool { draft.exists }
+    @State private var pending = ScannerView.hasDraft
+    @State private var editor: EditorRequest?
+    @State private var confirmDiscard = false
 
     var body: some View {
         Group {
@@ -116,6 +147,15 @@ private struct ScannerView: View {
                         }
                     }.controlSize(.large)
                     if let file = scan.output {
+                        Button(scan.desk == nil ? "방만 저장하고 편집" : "방과 책상 저장하고 편집") {
+                            do {
+                                try Self.draft.save(file)
+                                pending = true
+                                scan.finish()
+                                status = ""
+                                editor = EditorRequest(draft: Self.draft)
+                            } catch { status = "측정값을 저장하지 못했어요. 저장 공간을 확인해 주세요." }
+                        }.buttonStyle(.borderedProminent).controlSize(.large)
                         Button(scan.desk == nil ? "방만 파일로 저장" : "방과 책상을 파일로 저장") {
                             do {
                                 document = try ScanDocument(file)
@@ -133,15 +173,32 @@ private struct ScannerView: View {
                     Image(systemName: "viewfinder").font(.largeTitle)
                     Text("내 방을 모형으로 옮겨 볼까요?").font(.title2.bold())
                     Text("바닥, 벽 네 면, 책상 상판을 차례로 짚어요. 주변을 살피며 움직여 주세요.")
-                    Text("영상은 기기에서만 처리해요. 사진과 동영상은 저장하지 않아요. 직접 저장한 파일에는 방 치수와 책상 정보가 들어가요.")
+                    Text("영상은 기기에서만 처리해요. 사진과 동영상은 저장하지 않아요. 편집을 시작하면 방 치수와 책상 정보가 이 iPhone에 저장돼요.")
                     if let message = scan.unavailable { Text(message).foregroundStyle(.secondary) }
-                    Button("카메라로 시작하기") { requested = true }
-                        .buttonStyle(.borderedProminent).disabled(requested)
+                    if pending {
+                        Button("저장 중이던 방 이어서 열기") { editor = EditorRequest(draft: Self.draft) }
+                            .buttonStyle(.borderedProminent)
+                        Button("스캔 초안 삭제", role: .destructive) { confirmDiscard = true }
+                            .confirmationDialog("아직 옮기지 못한 측정값을 삭제할까요?", isPresented: $confirmDiscard) {
+                                Button("초안 삭제", role: .destructive) {
+                                    do { try Self.draft.discard(); pending = false; status = "" }
+                                    catch { status = "초안을 삭제하지 못했어요." }
+                                }
+                            }
+                    } else {
+                        Button("카메라로 시작하기") { requested = true }
+                            .buttonStyle(.borderedProminent).disabled(requested)
+                    }
+                    Button("직접 입력하거나 저장한 방 열기") { editor = EditorRequest(draft: nil) }.disabled(requested)
+                    if !status.isEmpty { Text(status).font(.caption) }
                 }.padding(28)
                 .task(id: requested) {
                     if requested { await scan.start(); requested = false }
                 }
             }
+        }
+        .fullScreenCover(item: $editor, onDismiss: { pending = Self.draft.exists }) { request in
+            Editor(request: request)
         }
         .tint(.indigo)
         .overlay {

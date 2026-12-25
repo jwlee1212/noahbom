@@ -1,4 +1,5 @@
 import { wallFrame, wallPoint, type Room, type RoomDoor } from '@noahbom/engine';
+import { palette } from '../interior';
 import { WALL, spanBand } from '../geom';
 
 /** 방 껍데기: 두툼한 벽, 나무 바닥, 창문, 방문, 못 쓰는 벽. */
@@ -25,10 +26,21 @@ export function RoomDefs() {
 
 export function RoomFloor({ room }: { room: Room }) {
   const T = WALL;
+  const { wall, floor, lamp, brightness } = palette(room.interior);
   return (
     <g className="room-floor">
-      <rect x={-T} y={-T} width={room.width + 2 * T} height={room.depth + 2 * T} rx={8} fill="var(--wall)" />
-      <rect x={0} y={0} width={room.width} height={room.depth} fill="url(#wood)" />
+      <rect x={-T} y={-T} width={room.width + 2 * T} height={room.depth + 2 * T} rx={8} fill={room.interior ? wall : 'var(--wall)'} stroke="#473d3533" />
+      <rect x={0} y={0} width={room.width} height={room.depth} fill={room.interior ? floor : 'url(#wood)'} />
+      {room.interior && <path stroke="#594838" opacity=".16" fill="none" strokeWidth=".75"
+        d={Array.from({ length: Math.floor(room.depth/16) }, (_,i) => `M0 ${16*i}h${room.width} M${i%2 ? 35 : 86} ${16*i}v16`).join(' ')}/>}
+      {room.interior && <rect width={room.width} height={room.depth} fill={lamp} opacity={brightness*.0015}/>}
+      {room.fixtures?.map(f => <g key={f.id} transform={`translate(${f.x} ${f.y})`}>
+        <title>{f.name} · {f.width} × {f.depth} cm</title>
+        <rect width={f.width} height={f.depth} fill={f.kind === 'closet' ? '#ccad8e' : '#a2afac'} stroke="#435453" strokeWidth="1.5" rx="2"/>
+        {f.kind === 'closet' ? <path d={`M${f.width/2} 0v${f.depth}`} stroke="#795739"/> :
+          <path d={`M0 0L${f.width} ${f.depth}M${f.width} 0L0 ${f.depth}`} stroke="#5e7477" opacity=".6"/>}
+        {f.width >= 24 && f.depth >= 16 && <text textAnchor="middle" x={f.width/2} y={f.depth/2+3} fontSize={Math.min(12, (f.width-3)/Math.min(6,f.name.length||1))} fill="#233e3d" stroke="#f6f3e9" strokeWidth="2" paintOrder="stroke">{f.name.slice(0,6)}</text>}
+      </g>)}
       <rect x={0} y={0} width={room.width} height={room.depth} fill="none" stroke="var(--wall-edge)" strokeWidth="1" />
     </g>
   );

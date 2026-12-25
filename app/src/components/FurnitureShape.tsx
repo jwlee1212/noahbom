@@ -1,4 +1,4 @@
-import { DEFAULT_CRITERIA, chairOf, footprint, leafLayout, type Furniture, type Verdict } from '@noahbom/engine';
+import { DEFAULT_CRITERIA, hasFurnitureDoors, chairOf, footprint, leafLayout, type Furniture, type Verdict } from '@noahbom/engine';
 import type { CSSProperties } from 'react';
 import { isExtra, TONES } from '../furnitureDesign';
 import { ExtraFurniture } from './ExtraFurniture';
@@ -303,7 +303,13 @@ export function FurnitureShape({ f, state, selected, pose }: Props) {
         {/* 윗면과 앞면이 만나는 모서리의 밝은 선 */}
         {h > 0 && f.kind !== 'desk' && <path d={`M${fp.x + 4} ${face.y + 0.8}H${fp.x + fp.w - 4}`} stroke="var(--highlight)" strokeWidth={1.2} strokeLinecap="round" />}
       </g>
-      {f.kind === 'wardrobe' && f.doorType !== 'sliding' && <g transform={plan} pointerEvents="none"><WardrobeLeaves f={f} angles={angles} /></g>}
+      {hasFurnitureDoors(f) && f.doorType !== 'sliding' && <g transform={plan} pointerEvents="none"><WardrobeLeaves f={f} angles={angles} /></g>}
+      {f.kind === 'custom' && f.name && fp.w >= 28 && fp.h >= 16 && (
+        <text pointerEvents="none" textAnchor="middle" x={fp.x+fp.w/2} y={fp.y+fp.h/2+3}
+          fontSize={Math.min(12,(fp.w-5)/Math.min(f.name.length,7))} fill="#273f37" stroke="#fff9ec" strokeWidth={2.5} paintOrder="stroke">
+          {f.name.length > 7 ? f.name.slice(0,6)+'…' : f.name}
+        </text>
+      )}
       {outline !== 'none' && (
         <rect x={fp.x - 2.5} y={fp.y - 2.5} width={fp.w + 5} height={fp.h + 5} rx={8} fill="none"
           stroke={outline} strokeWidth={selected && state === 'normal' ? 2.4 : 3} pointerEvents="none"

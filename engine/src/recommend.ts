@@ -231,6 +231,7 @@ function place(room: Room, item: RecommendItem, size: SizeChoice, wall: Wall, s:
   if (item.name) f.name = item.name;
   if (item.tone) f.tone = item.tone;
   if (item.height != null) f.height = item.height;
+  if (item.kind === 'custom' && size.doorType) f.doorType = size.doorType;
   if (item.kind === 'wardrobe') f.doorType = size.doorType ?? 'hinged';
   if (item.owned) f.owned = true;
   f.src = { ...(item.src ?? {}), pos: 'planned' };

@@ -1,5 +1,5 @@
 import type { Criteria } from './criteria.js';
-import { furnitureName, toWorld, wallFrame, wallPoint } from './furniture.js';
+import { hasFurnitureDoors, furnitureName, toWorld, wallFrame, wallPoint } from './furniture.js';
 import { sectorPolygon } from './geometry.js';
 import type { ActionKind, ChairSpec, Clearance, ClearanceKind, Furniture, Layout, Point, Polygon, Room, RoomDoor, Wall } from './types.js';
 
@@ -132,7 +132,7 @@ function furnitureActions(f: Furniture, c: Criteria): Action[] {
       reach: ch.outReach,
     }];
   }
-  if (f.kind === 'wardrobe') {
+  if (hasFurnitureDoors(f)) {
     if (f.doorType === 'sliding') {
       return [{
         id: actionId('slidingFront', f.id), kind: 'slidingFront', ownerId: f.id,

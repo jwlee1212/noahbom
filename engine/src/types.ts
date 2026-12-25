@@ -35,7 +35,16 @@ export interface RoomDoor extends WallSpan {
   swing: 'in' | 'out';
 }
 
+export interface Interior {
+  wallpaper?: 'linen' | 'sage' | 'mist' | 'rose' | 'clay' | 'slate';
+  flooring?: 'oak' | 'birch' | 'walnut' | 'ash';
+  light?: 'warm' | 'neutral' | 'cool' | 'sunset';
+  brightness?: number;
+}
+
 export interface Fixture {
+  kind?: 'column' | 'closet' | 'wall' | 'fixed';
+  height?: number;
   id: string;
   name: string;
   x: number;
@@ -88,9 +97,11 @@ export interface Room {
   blockedWalls?: BlockedWall[];
   /** 붙박이장처럼 바닥을 차지하는 고정 요소. */
   fixtures?: Fixture[];
+  interior?: Interior;
 }
 
-export type FurnitureKind = 'bed' | 'desk' | 'wardrobe' | 'sofa' | 'table' | 'tvstand' | 'bookshelf' | 'nightstand' | 'chair';
+export type FurnitureKind = 'bed' | 'desk' | 'wardrobe' | 'sofa' | 'table' | 'tvstand' | 'bookshelf' | 'nightstand' | 'chair'
+  | 'dresser' | 'hanger' | 'vanity' | 'fridge' | 'washer' | 'purifier' | 'mirror' | 'dryer' | 'cart' | 'piano' | 'dining' | 'bench' | 'custom';
 export type FurnitureTone = 'cream' | 'sage' | 'peach' | 'walnut';
 
 /**

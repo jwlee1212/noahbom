@@ -12,6 +12,19 @@ export interface Preset {
  * 침대는 매트리스 기준 — 프레임은 더 클 수 있어 빠듯하면 실측을 안내한다.
  */
 export const PRESETS: Record<FurnitureKind, Preset[]> = {
+  dresser: [{ label: '80×45', width: 80, depth: 45 }, { label: '120×50', width: 120, depth: 50 }],
+  hanger: [{ label: '90×45', width: 90, depth: 45 }, { label: '120×50', width: 120, depth: 50 }],
+  vanity: [{ label: '80×45', width: 80, depth: 45 }, { label: '100×50', width: 100, depth: 50 }],
+  fridge: [{ label: '60×65', width: 60, depth: 65 }, { label: '90×80', width: 90, depth: 80 }],
+  washer: [{ label: '60×65', width: 60, depth: 65 }, { label: '70×75', width: 70, depth: 75 }],
+  purifier: [{ label: '32×32', width: 32, depth: 32 }, { label: '42×42', width: 42, depth: 42 }],
+  mirror: [{ label: '45×30', width: 45, depth: 30 }, { label: '65×35', width: 65, depth: 35 }],
+  dryer: [{ label: '110×55', width: 110, depth: 55 }, { label: '150×60', width: 150, depth: 60 }],
+  cart: [{ label: '45×35', width: 45, depth: 35 }, { label: '60×40', width: 60, depth: 40 }],
+  piano: [{ label: '135×40', width: 135, depth: 40 }, { label: '150×45', width: 150, depth: 45 }],
+  dining: [{ label: '100×70', width: 100, depth: 70 }, { label: '140×80', width: 140, depth: 80 }],
+  bench: [{ label: '90×38', width: 90, depth: 38 }, { label: '120×40', width: 120, depth: 40 }],
+  custom: [{ label: '60×40', width: 60, depth: 40 }],
   bed: [
     { label: '싱글', width: 100, depth: 200 },
     { label: '슈퍼싱글', width: 110, depth: 200 },
@@ -69,6 +82,11 @@ export const CATEGORIES = {
   기본: ['bed', 'desk', 'wardrobe'],
   거실: ['sofa', 'table', 'tvstand'],
   '수납·의자': ['bookshelf', 'nightstand', 'chair'],
+  옷방: ['dresser', 'hanger', 'vanity'],
+  가전: ['fridge', 'washer', 'purifier'],
+  생활: ['mirror', 'dryer', 'cart'],
+  기타: ['piano', 'dining', 'bench'],
+
 } as const satisfies Record<string, readonly FurnitureKind[]>;
 export type Category = keyof typeof CATEGORIES;
 

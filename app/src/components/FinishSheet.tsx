@@ -1,3 +1,4 @@
+import { scanBridge } from '../lib/native';
 import { useMemo, useRef, useState } from 'react';
 import { compareLayouts, type LayoutSession } from '@noahbom/engine';
 import { saveBlob } from '../lib/api';
@@ -74,7 +75,7 @@ export function FinishSheet({ roomId, roomName, local, session, doc, onWalk, onC
         </div>
         <hr />
         <h3>공유 링크</h3>
-        {local ? (
+        {scanBridge ? <p className="help">방은 이 iPhone에만 저장돼요.</p> : local ? (
           <p className="help">공유 링크는 로그인해야 만들 수 있어요. <Link to="/signup">가입하기</Link> · <Link to={`/login?next=${encodeURIComponent(location.pathname)}`}>로그인</Link></p>
         ) : (
           <ShareManager roomId={roomId} roomName={roomName} doc={doc} say={say} />

@@ -56,6 +56,6 @@ export const DEFAULT_CRITERIA: Criteria = {
   checkMargin: 30,
   wallContact: 5,
   gridCell: 10,
-  tallKinds: ['wardrobe', 'bookshelf'],
+  tallKinds: ['wardrobe', 'bookshelf', 'hanger', 'vanity', 'fridge', 'mirror', 'dryer'],
   arcSegments: 24,
 };

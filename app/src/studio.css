@@ -115,3 +115,21 @@
 .studio .wall-edit {margin-left:auto;display:flex;align-items:center;gap:4px;min-height:32px;padding:4px 11px;border-radius:20px;border:1px solid #b2d5c3;background:#e5f5e9;color:#20634d;cursor:pointer;font:400 15px var(--font-display)}
 .studio .wall-edit:hover {background:#cdf0d8}
 @media (max-width:355px) { .studio .catalog .item-head small {display:none} }
+
+.tray-tabs {min-width:0;width:100%;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+.tray-tabs button {flex:1 0 auto;padding-inline:4px;white-space:nowrap;font-size:14px}
+@media(max-width:380px) {
+  .tray-tabs {gap:1px}
+  .tray-tabs button {padding-inline:3px;font-size:13px}
+}
+.studio .catalog {min-width:0}
+.studio .tray-actions {display:flex;gap:6px}
+.studio .tray-actions button {flex:1;border:1px solid var(--line);border-radius:12px;min-height:36px;cursor:pointer;color:var(--navy);background:#fff8ed;font:400 16px var(--font-display)}
+.studio .tray-actions button:first-child {background:var(--navy);color:white}
+.studio .inv-custom {min-width:0;margin:0;padding:0;border:0;display:grid;gap:10px}
+.studio .chosen .item-head b {overflow-wrap:anywhere}
+@media(max-width:900px) {
+  .studio[data-expanded=false]:not([data-guiding]) .layout:has(.panel[data-active=items]) {grid-template-rows:minmax(0,1fr) clamp(200px,31dvh,285px) auto}
+  .studio .tray-actions button {font-size:14px}
+  .studio .catalog .wall-edit {font-size:14px}
+}

@@ -1,19 +1,25 @@
-import { SlidersHorizontal, X, ArrowLeft } from 'lucide-react';
+import { SlidersHorizontal, ArrowLeft, Armchair, BedDouble, Box, Footprints, DoorOpen, DoorClosed,
+  PersonStanding, ChevronUp, ChevronDown, Scan, Crosshair, Minus, Plus, MousePointer2, Check } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import * as THREE from 'three';
+import { Modal } from '../components/Modal';
+import { cabinetKey, roomKey } from '../walk/doors';
+import { RADIUS } from '../walk/path';
+import { seatKinds, SPEED, type View } from '../walk/navigation';
+import { mountWalk, type Focus } from '../walk/runtime';
+import '../walk/walk.css';
 import {
-  DEFAULT_CRITERIA, analyzePassage, doorOpening, footprint, pointRectDistance, wallPoint,
-  type Layout, type NarrowSpot, type Point, type Rect, type Room,
+  DEFAULT_CRITERIA, analyzePassage, footprint, furnitureName, hasFurnitureDoors, wallPoint,
+  type Furniture, type Layout, type NarrowSpot, type Room,
 } from '@noahbom/engine';
 import { ApiError, errorText } from '../lib/api';
 import { track } from '../lib/events';
-import { reducedMotion, usePrefs } from '../lib/prefs';
+import { setPrefs, usePrefs } from '../lib/prefs';
 import { isLocalId, localRooms, remoteRooms } from '../lib/rooms';
 import { Link } from '../lib/router';
 import { shares } from '../lib/shares';
 import { svgPoint } from '../geom';
 import { TONES } from '../furnitureDesign';
-import { buildScene, m, type Finish } from '../walk/scene';
+import { type Finish } from '../walk/scene';
 import { NotFound } from './NotFound';
 
 export type WalkSource = { kind: 'room'; id: string } | { kind: 'share'; token: string };
@@ -29,7 +35,7 @@ interface WalkData {
   backLabel: string;
 }
 
-const RADIUS = 20; // 사람 반지름(cm)
+
 
 function narrowSpots(room: Room, layout: Layout): NarrowSpot[] {
   if (!layout.furniture.length) return [];
@@ -90,296 +96,81 @@ export function Walk({ source }: { source: WalkSource }) {
   return <WalkView data={data} source={source.kind} />;
 }
 
-interface Engine {
-  setLayout: (l: Layout, finish: Finish) => void;
-  setNarrow: (n: NarrowSpot[]) => void;
-  toggleDoor: (i: number) => void;
-  setFov: (fov: number) => void;
-  teleport: (p: Point) => boolean;
-  lock: () => void;
-}
+type Version = 'working' | 'original';
+type Sheet = 'settings' | 'seats' | 'doors' | null;
+type Engine = ReturnType<typeof mountWalk>;
 
 function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }) {
   const prefs = usePrefs();
   const { room } = data;
-  const hasOriginal = data.original.furniture.length > 0 || data.working.furniture.length > 0;
   const hostRef = useRef<HTMLDivElement>(null);
   const markerRef = useRef<SVGGElement>(null);
   const mapRef = useRef<SVGSVGElement>(null);
   const engine = useRef<Engine | null>(null);
-  const [which, setWhich] = useState<'working' | 'original'>('working');
+  const [which, setWhich] = useState<Version>('working');
   const [showNarrow, setShowNarrow] = useState(true);
   const [finish, setFinish] = useState<Finish>('oak');
-  const [controls, setControls] = useState(false);
-  const [eye, setEye] = useState(160);
+  const [eyeOverride, setEye] = useState<number | null>(null);
+  const eye = eyeOverride ?? prefs.personHeight - 12;
   const [locked, setLocked] = useState(false);
   const [started, setStarted] = useState(false);
-  const [looking, setLooking] = useState<{ label: string; id: string | null } | null>(null);
-  const [nearDoor, setNearDoor] = useState<number | null>(null);
   const [glError, setGlError] = useState(false);
+  const [mode,setMode] = useState<View>('walk');
+  const [seat,setSeat] = useState<Furniture | null>(null);
+  const [sheet,setSheet] = useState<Sheet>(null);
+  const [open,setOpen] = useState(new Set<string>());
+  const [focus,setFocus] = useState<Focus | null>(null);
   const touch = useMemo(() => window.matchMedia?.('(pointer: coarse)').matches ?? false, []);
-
-  const layout = which === 'working' ? data.working : data.original;
-  const obstacles = useMemo<Rect[]>(() => [
-    ...layout.furniture.map(footprint),
-    ...(room.fixtures ?? []).map(fx => ({ x: fx.x, y: fx.y, w: fx.width, h: fx.depth })),
-  ], [layout, room]);
-  const narrow = useMemo(() => narrowSpots(room, layout), [room, layout]);
-
   const [note, setNote] = useState<{ text: string; n: number } | null>(null);
   const say = (text: string) => setNote(x => ({ text, n: (x?.n ?? 0) + 1 }));
   useEffect(() => {
     if (!note) return;
-    const h = setTimeout(() => setNote(null), 3200);
+    const h = setTimeout(() => setNote(null), 2800);
     return () => clearTimeout(h);
   }, [note]);
-  const live = useRef({ obstacles, eye, walkSpeed: prefs.walkSpeed, joy: { x: 0, y: 0 }, layout, say });
-  live.current.obstacles = obstacles;
-  live.current.layout = layout;
-  live.current.say = say;
-  live.current.eye = eye;
-  live.current.walkSpeed = prefs.walkSpeed;
 
-  // 장면은 한 번만 만든다.
+  const layout = data[which];
+  const canCompare = !!(data.original.furniture.length || data.working.furniture.length);
+  const identical = useMemo(() => JSON.stringify(data.original.furniture) === JSON.stringify(data.working.furniture),[data]);
+  const narrow = useMemo(() => narrowSpots(room, layout), [room, layout]);
+  const seats = layout.furniture.filter(f => seatKinds.has(f.kind));
+  const doors = [
+    ...layout.furniture.filter(hasFurnitureDoors).map(f => ({
+      key:cabinetKey(f), label:furnitureName(f)+' 문', detail:f.doorType === 'sliding' ? '미닫이' : '여닫이',
+    })),
+    ...room.doors.map((d,i) => ({key:roomKey(d.id),label:room.doors.length > 1 ? '방문 '+(i+1) : '방문',
+      detail:d.swing === 'in' ? '안쪽으로' : '바깥쪽으로'})),
+  ];
+  const targetDoor = doors.find(d => d.key === focus?.door);
+  const targetSeat = seats.find(f => f.id === focus?.id && f.id !== seat?.id);
+  const compare = (to: Version) => {
+    if (!canCompare || to === which) return;
+    setWhich(to);
+    if (identical) say('두 방의 가구 배치가 같아요.');
+    track('walk_toggle',{to});
+  };
+  const live = useRef({
+    paused:true, eye, joy:{x:0,y:0}, say,
+    compare: () => compare('original'), onLock:setLocked, onFocus:setFocus, onOpen:setOpen,
+    onView: (next: View, item: Furniture | null) => { setMode(next); setSeat(item); },
+  });
+  live.current.eye = eye;
+  live.current.paused = !started || !!sheet;
+  live.current.compare = () => compare(which === 'working' ? 'original' : 'working');
+
   useEffect(() => {
-    // 마운트마다 새 캔버스를 만든다(한 번 잃은 WebGL 문맥은 같은 캔버스에서 다시 얻을 수 없다).
-    const host = hostRef.current!;
-    const canvas = document.createElement('canvas');
-    canvas.className = 'walk-canvas';
-    canvas.setAttribute('aria-label', `${data.title} 안을 눈높이에서 둘러보는 3D 화면`);
-    host.appendChild(canvas);
-    let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    } catch (e) {
-      console.warn('WebGL을 열지 못했어요', e);
-      canvas.remove();
+      engine.current = mountWalk(hostRef.current!,markerRef.current!,data.title,room,data.working,live.current);
+    } catch (error) {
+      console.warn('3D 체험을 시작하지 못했어요',error);
       setGlError(true);
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.toneMapping = THREE.NeutralToneMapping;
-    const walk = buildScene(room);
-    const camera = new THREE.PerspectiveCamera(prefs.fov, 1, 0.05, 60);
-    camera.rotation.order = 'YXZ';
-
-    const W = room.width, D = room.depth;
-    const blocked = (x: number, y: number) => x < RADIUS || y < RADIUS || x > W - RADIUS || y > D - RADIUS
-      || live.current.obstacles.some(r => pointRectDistance({ x, y }, r) < RADIUS);
-    const freeSpot = (p: Point): Point => {
-      if (!blocked(p.x, p.y)) return p;
-      for (let r = 10; r < Math.max(W, D); r += 10) {
-        for (let a = 0; a < 360; a += 15) {
-          const q = { x: p.x + Math.cos(a * Math.PI / 180) * r, y: p.y + Math.sin(a * Math.PI / 180) * r };
-          if (!blocked(q.x, q.y)) return q;
-        }
-      }
-      return { x: W / 2, y: D / 2 };
-    };
-
-    // 첫 방문 안쪽에서 방 가운데를 보며 시작
-    const door = room.doors[0];
-    const entrance: Point = door ? wallPoint(room, door.wall, door.offset + door.length / 2, 55) : { x: W / 2, y: D - 60 };
-    let pos: Point = freeSpot(entrance);
-    let yaw = Math.atan2(-(W / 2 - pos.x), -(D / 2 - pos.y));
-    let pitch = -0.08;
-    let walked = 0;
-    const openedAt = performance.now();
-    const keys = new Set<string>();
-
-    // 설정의 시야각은 가로 화면의 세로 시야각. 세로 화면에서는 가로 시야가 그만큼 나오도록 넓힌다.
-    let fovSetting = prefs.fov;
-    const applyFov = () => {
-      const a = camera.aspect;
-      camera.fov = a >= 1 ? fovSetting : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fovSetting) / 2) / a));
-      camera.updateProjectionMatrix();
-    };
-    const resize = () => {
-      const w = canvas.clientWidth, h = canvas.clientHeight;
-      if (!w || !h) return;
-      renderer.setSize(w, h, false);
-      camera.aspect = w / h;
-      applyFov();
-    };
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
-    resize();
-
-    const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
-    const nearestDoor = (): number | null => {
-      let best: number | null = null, bd = 160;
-      walk.doors.forEach((r, i) => {
-        const d = Math.hypot(r.center.x - pos.x, r.center.y - pos.y);
-        if (d < bd) { bd = d; best = i; }
-      });
-      return best;
-    };
-    const toggleDoor = (i: number) => {
-      const r = walk.doors[i];
-      if (!r) return;
-      if (r.target) { r.target = 0; track('walk_door', { open: false }); return; }
-      // 평면의 문 누르기와 같은 함수로 열리는 각도를 정한다(기획서 4-4).
-      if (r.door.swing === 'in') {
-        const o = doorOpening(room, live.current.layout, `roomDoor:${r.door.id}`, {}, DEFAULT_CRITERIA);
-        r.target = Math.max(0.02, o.angle / 90);
-        if (o.angle < 90) live.current.say(o.message);
-        track('walk_door', { open: true, angle: o.angle });
-      } else {
-        r.target = 1;
-        track('walk_door', { open: true, angle: 90 });
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isField(e.target)) return;
-      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-      if (e.code === 'KeyE') { const n = nearestDoor(); if (n !== null) toggleDoor(n); return; }
-      keys.add(e.code);
-    };
-    const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
-    const onBlur = () => keys.clear();
-
-    // 마우스: 포인터 잠금이면 movementX/Y, 아니면 끌어서 둘러보기
-    let drag: { id: number; x: number; y: number; moved: number } | null = null;
-    const onMouseMove = (e: MouseEvent) => {
-      if (document.pointerLockElement !== canvas) return;
-      yaw -= e.movementX * 0.0022;
-      pitch = Math.max(-1.3, Math.min(1.3, pitch - e.movementY * 0.0022));
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      if (document.pointerLockElement === canvas) return;
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
-      canvas.setPointerCapture(e.pointerId);
-    };
-    const onPointerMove = (e: PointerEvent) => {
-      if (!drag || drag.id !== e.pointerId) return;
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
-      const k = e.pointerType === 'touch' ? 0.006 : 0.004;
-      yaw += dx * k;
-      pitch = Math.max(-1.3, Math.min(1.3, pitch + dy * k));
-    };
-    const lock = () => {
-      if (touch) return;
-      try {
-        const r = canvas.requestPointerLock() as unknown;
-        if (r instanceof Promise) r.catch(() => undefined);
-      } catch { /* 잠금을 못 하면 끌어서 둘러보기 */ }
-    };
-    const onPointerUp = (e: PointerEvent) => {
-      if (!drag || drag.id !== e.pointerId) return;
-      const click = drag.moved < 5;
-      drag = null;
-      if (click && e.pointerType === 'mouse') lock();
-    };
-    const onLockChange = () => setLocked(document.pointerLockElement === canvas);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onBlur);
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('pointerlockchange', onLockChange);
-    canvas.addEventListener('pointerdown', onPointerDown);
-    canvas.addEventListener('pointermove', onPointerMove);
-    canvas.addEventListener('pointerup', onPointerUp);
-    canvas.addEventListener('pointercancel', onPointerUp);
-
-    const raycaster = new THREE.Raycaster();
-    const center = new THREE.Vector2(0, 0);
-    let lastLook: string | null = null;
-    let lastDoor: number | null = null;
-    let frame = 0;
-    let last = performance.now();
-    let raf = 0;
-    const loop = (now: number) => {
-      raf = requestAnimationFrame(loop);
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      const L = live.current;
-      const turn = (keys.has('ArrowLeft') ? 1 : 0) - (keys.has('ArrowRight') ? 1 : 0);
-      yaw += turn * 1.8 * dt;
-      const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - L.joy.y;
-      const str = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + L.joy.x;
-      const len = Math.hypot(fwd, str);
-      if (len > 0.02) {
-        const speed = (L.walkSpeed === 'slow' ? 80 : 130) * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 1.6 : 1);
-        const k = speed * dt / Math.max(1, len);
-        const fx = -Math.sin(yaw), fy = -Math.cos(yaw);
-        const rx = Math.cos(yaw), ry = -Math.sin(yaw);
-        const dx = (fx * fwd + rx * str) * k, dy = (fy * fwd + ry * str) * k;
-        const bx = pos.x, by = pos.y;
-        if (!blocked(pos.x + dx, pos.y)) pos = { x: pos.x + dx, y: pos.y };
-        if (!blocked(pos.x, pos.y + dy)) pos = { x: pos.x, y: pos.y + dy };
-        walked += Math.hypot(pos.x - bx, pos.y - by);
-      }
-      camera.position.set(m(pos.x), m(L.eye), m(pos.y));
-      camera.rotation.set(pitch, yaw, 0, 'YXZ');
-      walk.tick(dt, reducedMotion());
-      renderer.render(walk.scene, camera);
-
-      const mk = markerRef.current;
-      if (mk) mk.setAttribute('transform', `translate(${pos.x.toFixed(1)} ${pos.y.toFixed(1)}) rotate(${(Math.atan2(-Math.cos(yaw), -Math.sin(yaw)) * 180 / Math.PI).toFixed(1)})`);
-
-      if (++frame % 6 === 0) {
-        raycaster.setFromCamera(center, camera);
-        const hit = raycaster.intersectObjects(walk.furniture.children, true)[0];
-        let label: string | null = null, lookId: string | null = null;
-        if (hit && hit.distance < 6) {
-          let o: THREE.Object3D | null = hit.object;
-          while (o && !o.userData.label) o = o.parent;
-          if (o) { label = `${o.userData.label as string} · ${hit.distance.toFixed(1)}m 앞`; lookId = (o.userData.id as string | undefined) ?? null; }
-        }
-        if (label !== lastLook) { lastLook = label; setLooking(label ? { label, id: lookId } : null); }
-        const nd = nearestDoor();
-        if (nd !== lastDoor) { lastDoor = nd; setNearDoor(nd); }
-      }
-    };
-    raf = requestAnimationFrame(loop);
-
-    engine.current = {
-      setLayout: (l, f) => {
-        walk.setLayout(l, f);
-        // 바뀐 방에서 서 있던 자리가 막히면 입구로 옮기고 알린다(기획서 10-3).
-        if (blocked(pos.x, pos.y)) { pos = freeSpot(entrance); live.current.say('서 있던 자리에 가구가 있어 입구로 옮겼어요'); }
-        // 이미 연 방문은 바뀐 방 기준으로 다시 연다.
-        for (const r of walk.doors) {
-          if (!r.target || r.door.swing !== 'in') continue;
-          r.target = Math.max(0.02, doorOpening(room, l, `roomDoor:${r.door.id}`, {}, DEFAULT_CRITERIA).angle / 90);
-        }
-      },
-      setNarrow: n => walk.setNarrow(n),
-      toggleDoor,
-      setFov: fov => { fovSetting = fov; applyFov(); },
-      teleport: p => { if (blocked(p.x, p.y)) return false; pos = p; return true; },
-      lock,
-    };
-    track('walk_open', { source });
-
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('pointerlockchange', onLockChange);
-      canvas.removeEventListener('pointerdown', onPointerDown);
-      canvas.removeEventListener('pointermove', onPointerMove);
-      canvas.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('pointercancel', onPointerUp);
-      if (document.pointerLockElement === canvas) document.exitPointerLock();
-      track('walk_close', { seconds: Math.round((performance.now() - openedAt) / 1000), walkedCm: Math.round(walked) });
-      engine.current = null;
-      walk.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
-      canvas.remove();
-    };
-  }, [room]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => { engine.current?.setLayout(layout, finish); }, [layout, finish]);
-  useEffect(() => { engine.current?.setNarrow(showNarrow ? narrow : []); }, [narrow, showNarrow]);
-  useEffect(() => { engine.current?.setFov(prefs.fov); }, [prefs.fov]);
+    track('walk_open',{source});
+    return () => { engine.current?.dispose(); engine.current = null; };
+  },[data,room,source]);
+  useEffect(() => { engine.current?.setLayout(layout,finish); },[layout,finish]);
+  useEffect(() => { engine.current?.setNarrow(showNarrow ? narrow : []); },[narrow,showNarrow]);
 
   if (glError) {
     return (
@@ -392,80 +183,70 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
   }
 
   const W = room.width, D = room.depth;
-  const start = () => { setStarted(true); engine.current?.lock(); };
-
+  const close = () => setSheet(null);
+  const toggleDoor = (key:string) => { close(); engine.current?.toggle(key); };
+  const sit = (f:Furniture) => { close(); engine.current?.sit(f); };
+  const guide = locked ? 'Esc 마우스 풀기 · E 가구 사용 · C 배치 비교'
+    : mode === 'overview' ? (touch ? '빈 바닥을 눌러 걷기 · 끌어서 회전' : '빈 바닥 클릭 또는 WASD로 걷기 · 드래그로 회전')
+    : seat ? furnitureName(seat) + '에서 본 시점'
+    : touch ? '화면을 끌어 위아래도 보세요' : 'WASD 걷기 · 방향키로 둘러보기 · Shift 빠르게';
   return (
-    <div className="walk">
+    <div className="walk" data-view={mode} data-touch={touch}>
       <div ref={hostRef} className="walk-host" />
-      <div className="walk-top" data-controls={controls}>
-        <Link className="btn small" to={data.back}><ArrowLeft size={17}/>{data.backLabel}</Link>
-        <b className="walk-title">{data.title}</b>
-        {hasOriginal && data.original !== data.working && (
-          <div className="seg small" role="group" aria-label="어느 방">
-            <button type="button" aria-pressed={which === 'original'} onClick={() => { setWhich('original'); track('walk_toggle', { to: 'original' }); }}>{data.originalLabel}</button>
-            <button type="button" aria-pressed={which === 'working'} onClick={() => { setWhich('working'); track('walk_toggle', { to: 'working' }); }}>{data.workingLabel}</button>
-          </div>
-        )}
-        <button className="btn icon phone" aria-label="체험 설정" aria-expanded={controls} onClick={() => setControls(!controls)}>
-          {controls ? <X size={18}/> : <SlidersHorizontal size={18}/>}
-        </button>
-        <label className="check small"><input type="checkbox" checked={showNarrow} onChange={e => setShowNarrow(e.target.checked)} />좁은 곳{narrow.length ? ` ${narrow.length}` : ''}</label>
-        <label className="mini-select">눈높이
-          <select value={eye} onChange={e => setEye(Number(e.target.value))}>
-            {[140, 150, 160, 170, 180].map(v => <option key={v} value={v}>{v}cm</option>)}
-          </select>
-        </label>
-        <label className="mini-select">기본 가구 색
-          <select value={finish} onChange={e => setFinish(e.target.value as Finish)}>
-            <option value="oak">밝은 나무</option>
-            <option value="white">흰색</option>
-            <option value="walnut">어두운 나무</option>
-          </select>
-        </label>
-      </div>
+      <header className="tour-top">
+        <Link className="tour-back" to={data.back} aria-label={data.backLabel}><ArrowLeft size={19}/><span>{data.backLabel}</span></Link>
+        {canCompare ? <div className="tour-compare" role="group" aria-label="같은 시점에서 배치 비교" title="C 키로 배치 전환">
+          <button aria-pressed={which === 'original'} onClick={() => compare('original')}>{data.originalLabel}</button>
+          <button aria-pressed={which === 'working'} onClick={() => compare('working')}>{data.workingLabel}</button>
+        </div> : <b className="walk-title">{data.title}</b>}
+        <button className="tour-settings" aria-label="체험 설정" onClick={() => setSheet('settings')}><SlidersHorizontal size={19}/></button>
+      </header>
 
-      {!started && (
-        <div className="walk-start" role="dialog" aria-label="둘러보기 안내">
-          <div className="walk-start-card">
-            <h2>{data.workingLabel}에 들어가 볼까요?</h2>
-            {touch ? (
-              <ul className="keys-help">
-                <li>왼쪽 아래 동그라미를 밀면 걸어요</li>
-                <li>화면을 끌면 고개를 돌려요</li>
-                <li>문 가까이 가면 ‘문 열기’ 단추가 나와요</li>
-              </ul>
-            ) : (
-              <ul className="keys-help">
-                <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 걷기 · <kbd>←</kbd><kbd>→</kbd> 돌기 · <kbd>Shift</kbd> 빠르게</li>
-                <li>마우스로 둘러보기 · <kbd>E</kbd> 문 열고 닫기 · <kbd>Esc</kbd> 마우스 풀기</li>
-                <li>오른쪽 아래 평면도를 누르면 그 자리로 가요</li>
-              </ul>
-            )}
-            <p className="help">가구는 단순한 모양과 고른 색으로 그려요. 크기와 거리는 입력한 치수 그대로예요.</p>
-            <button className="btn primary big" type="button" onClick={start}>들어가기</button>
+      {!started && <div className="walk-start" role="dialog" aria-label="둘러보기 안내">
+        <div className="walk-start-card">
+          <h2>{data.workingLabel}에 들어가 볼까요?</h2>
+          <div className="tour-tips">
+            <p><Footprints/>{touch ? '왼쪽 조이스틱으로 걷고 화면을 끌어 위아래를 봐요.' : 'WASD로 걷고, 방향키나 마우스 드래그로 둘러봐요.'}</p>
+            <p><Box/>전체 보기에서 빈 바닥을 누르면 사람이 그곳까지 걸어가요.</p>
+            <p><Armchair/>의자나 침대를 누르면 그 자리에서 방을 볼 수 있어요.</p>
+            <p><DoorOpen/>냉장고나 옷장을 누르면 문이 열려요.</p>
           </div>
+          <button className="btn primary big" type="button" onClick={() => setStarted(true)}>들어가기</button>
         </div>
-      )}
-      {started && !locked && !touch && <p className="walk-hint">화면을 누르면 마우스로 둘러봐요 · 끌어서 돌려 볼 수도 있어요</p>}
-      {locked && <div className="walk-cross" aria-hidden />}
-      {looking && started && (
-        <div className="walk-look" role="status">
-          {looking.label}
-          {looking.id && source === 'room' && (
-            <Link className="link" to={`${data.back}?select=${encodeURIComponent(looking.id)}`} onClick={() => track('walk_to_plan')}> · 평면에서 보기</Link>
-          )}
+      </div>}
+      {started && <>
+        {mode !== 'overview' && <div className="walk-cross" aria-hidden />}
+        {mode === 'overview' && <button className="tour-scale" onClick={() => setSheet('settings')} aria-label="사람 키와 체험 설정">
+          <PersonStanding size={18}/><b>{prefs.personHeight} cm</b><span>방 {W} × {D} cm</span>
+        </button>}
+        <div className="tour-camera" role="group" aria-label="시점 조절">
+          {mode === 'overview' && <button aria-label="확대" onClick={() => engine.current?.zoom(1.2)}><Plus/></button>}
+          <button aria-label={mode === 'overview' ? '더 높은 곳에서 보기' : '위 보기'} onClick={() => engine.current?.turn(mode === 'overview' ? -15 : 15)}><ChevronUp/></button>
+          <button aria-label="시점 초기화" title="시점 초기화 (R)" onClick={() => engine.current?.reset()}>{mode === 'overview' ? <Scan/> : <Crosshair/>}</button>
+          <button aria-label={mode === 'overview' ? '더 낮은 곳에서 보기' : '아래 보기'} onClick={() => engine.current?.turn(mode === 'overview' ? 15 : -15)}><ChevronDown/></button>
+          {mode === 'overview' && <button aria-label="축소" onClick={() => engine.current?.zoom(1/1.2)}><Minus/></button>}
         </div>
-      )}
-      {note && <div className="toast" key={note.n} role="status">{note.text}</div>}
-      {nearDoor !== null && started && (
-        <button className="btn walk-door" type="button" onClick={() => engine.current?.toggleDoor(nearDoor)}>{touch ? '문 열기·닫기' : 'E · 문 열기·닫기'}</button>
-      )}
-
-      <svg ref={mapRef} className="walk-map" viewBox={`${-16} ${-16} ${W + 32} ${D + 32}`} role="img" aria-label="평면도. 누르면 그 자리로 가요"
+        <div className="tour-info">
+          {note ? <div key={note.n} className="tour-note" role="status">{note.text}</div> :
+            focus && !locked ? <div className="tour-object">
+              <span>{targetDoor?.label ?? (targetSeat ? furnitureName(targetSeat) : focus.label)} · {focus.distance.toFixed(1)}m</span>
+              {targetDoor ? <button onClick={() => toggleDoor(targetDoor.key)}>{open.has(targetDoor.key) ? '닫기' : '열기'}</button>
+                : targetSeat ? <button onClick={() => sit(targetSeat)}>{targetSeat.kind === 'bed' ? '누워보기' : '앉아보기'}</button>
+                : focus.id && source === 'room' && <Link to={data.back+'?select='+encodeURIComponent(focus.id)} onClick={() => track('walk_to_plan')}>평면에서 보기</Link>}
+            </div> : <span className="tour-guide">{guide}</span>}
+        </div>
+        <nav className="tour-dock" aria-label="3D 체험 모드">
+          <button aria-pressed={mode === 'walk'} onClick={() => engine.current?.walk()}><Footprints/>걷기</button>
+          <button aria-pressed={mode === 'overview'} onClick={() => engine.current?.overview()}><Box/>전체 보기</button>
+          <button aria-pressed={mode === 'seat'} onClick={() => setSheet('seats')}><Armchair/>생활 시점</button>
+          <button onClick={() => setSheet('doors')} aria-label="문 여닫기">{open.size ? <DoorOpen/> : <DoorClosed/>}문 여닫기</button>
+        </nav>
+      </>}
+      <svg ref={mapRef} className="walk-map" aria-hidden={!started || mode === 'overview'} viewBox={`${-16} ${-16} ${W + 32} ${D + 32}`} role="img" aria-label="평면도. 누르면 그 자리로 가요"
         onClick={e => {
           if (!mapRef.current) return;
           const p = svgPoint(mapRef.current, e.clientX, e.clientY);
-          if (engine.current?.teleport(p)) track('walk_teleport');
+          engine.current?.teleport(p);
         }}>
         <rect x={-8} y={-8} width={W + 16} height={D + 16} rx={4} className="map-wall" />
         <rect x={0} y={0} width={W} height={D} className="map-floor" />
@@ -481,6 +262,7 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
           const p = wallPoint(room, o.wall, o.offset + o.length / 2, -4);
           return <circle key={i} cx={p.x} cy={p.y} r={8} fill="#ffdf85" stroke="#75451c" strokeWidth={2}/>;
         })}
+        {room.fixtures?.map(f => <rect key={f.id} x={f.x} y={f.y} width={f.width} height={f.depth} fill="#879592" stroke="#415759"/>)}
         {layout.furniture.map(f => {
           const r = footprint(f);
           return <rect key={f.id} x={r.x} y={r.y} width={r.w} height={r.h} rx={3} className={`map-furn ${f.kind}`}
@@ -493,7 +275,52 @@ function WalkView({ data, source }: { data: WalkData; source: 'room' | 'share' }
         </g>
       </svg>
 
-      {touch && started && <Joystick onMove={(x, y) => { live.current.joy = { x, y }; }} />}
+
+      {touch && started && mode !== 'seat' && <Joystick onMove={(x,y) => {live.current.joy = {x,y};}} />}
+      {sheet && <Modal title={sheet === 'settings' ? '체험 설정' : sheet === 'doors' ? '문 여닫기' : '생활 시점'} onClose={close}>
+        {sheet === 'seats' && <div className="tour-list">
+          <p className="help">{seats.length ? '앉거나 누워 볼 자리를 골라 주세요. 걷기를 누르면 원래 자리로 돌아가요.' : '침대, 소파, 의자, 책상 또는 벤치가 있으면 그 자리에서 볼 수 있어요.'}</p>
+          {seats.map(f => <button key={f.id} onClick={() => sit(f)}>
+            {f.kind === 'bed' ? <BedDouble/> : <Armchair/>}
+            <span>{furnitureName(f)}<small>{f.width} × {f.depth} cm</small></span>
+            {seat === f && <Check size={17}/>}<b>{f.kind === 'bed' ? '누워보기' : '앉아보기'}</b>
+          </button>)}
+        </div>}
+        {sheet === 'doors' && <div className="tour-list">
+          <p className="help">{doors.length ? '문이 가구나 벽에 닿으면 그 지점에서 멈춰요. 방 안에서 직접 눌러도 돼요.' : '방문이나 냉장고, 옷장, 여닫이문이 있는 가구를 추가해 주세요.'}</p>
+          {doors.map(d => <button key={d.key} onClick={() => toggleDoor(d.key)}>
+            {open.has(d.key) ? <DoorOpen/> : <DoorClosed/>}
+            <span>{d.label}<small>{d.detail}</small></span><b>{open.has(d.key) ? '닫기' : '열기'}</b>
+          </button>)}
+        </div>}
+        {sheet === 'settings' && <div className="tour-options">
+          <div className="tour-speed"><b>걷는 속도</b><div className="seg small" role="group" aria-label="걷는 속도">
+            {(['slow','normal','fast'] as const).map((key,i) =>
+              <button key={key} aria-pressed={prefs.walkSpeed === key} onClick={() => setPrefs({walkSpeed:key})}>
+                {['천천히','보통','빠르게'][i]}<small>{SPEED[key]/100} m/s</small>
+              </button>)}
+          </div></div>
+          <label>회전 감도<input type="range" min={40} max={180} step={10} value={prefs.lookSensitivity}
+            onChange={e => setPrefs({lookSensitivity:Number(e.target.value)})}/>{prefs.lookSensitivity}%</label>
+          <label>시야각<input type="range" min={55} max={90} step={5} value={prefs.fov}
+            onChange={e => setPrefs({fov:Number(e.target.value)})}/>{prefs.fov}°</label>
+          <label>사람 키<input type="range" min={140} max={200} step={1} value={prefs.personHeight}
+            onChange={e => setPrefs({personHeight:Number(e.target.value)})}/>{prefs.personHeight}cm</label>
+          <label>걷는 눈높이<select value={eyeOverride ?? 'auto'} onChange={e => setEye(e.target.value === 'auto' ? null : Number(e.target.value))}>
+            <option value="auto">자동 · {prefs.personHeight-12}cm</option>
+            {[140,150,160,170,180].map(v => <option key={v} value={v}>{v}cm</option>)}
+          </select></label>
+          <label>기본 가구 색<select value={finish} onChange={e => setFinish(e.target.value as Finish)}>
+            <option value="oak">밝은 나무</option><option value="white">흰색</option><option value="walnut">어두운 나무</option>
+          </select></label>
+          <label>좁은 곳 표시 ({narrow.length})<input type="checkbox" checked={showNarrow} onChange={e => setShowNarrow(e.target.checked)}/></label>
+          {!touch && <>
+            <p className="help">Shift 빠르게 걷기 · E 가구 사용 · R 시점 초기화 · C 배치 비교 · Esc 마우스 풀기</p>
+            {mode !== 'overview' && <button className="btn" onClick={() => {close(); void engine.current?.lock();}}><MousePointer2 size={16}/> 마우스 움직임으로 둘러보기</button>}
+          </>}
+          <button className="btn primary" onClick={close}>완료</button>
+        </div>}
+      </Modal>}
     </div>
   );
 }

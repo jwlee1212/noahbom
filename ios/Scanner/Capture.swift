@@ -72,6 +72,12 @@ final class Capture: NSObject, ObservableObject, ARSessionDelegate {
         view?.session.run(config, options: [.resetTracking, .removeExistingAnchors])
     }
 
+    func finish() {
+        view?.session.delegate = nil
+        view?.session.pause()
+        view = nil
+    }
+
     func pause() {
         guard view != nil else { return }
         interrupted = true

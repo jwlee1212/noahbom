@@ -6,6 +6,7 @@ export interface Prefs {
   mascot: boolean;
   /** 첫 편집 안내를 마치거나 건너뛴 기기. */
   editorTourSeen: boolean;
+  welcomeSeen: boolean;
   wallTourSeen: boolean;
   /** 효과음. */
   sound: boolean;
@@ -14,13 +15,15 @@ export interface Prefs {
   /** 1인칭 시야각(도). */
   fov: number;
   /** 1인칭 걷는 속도. */
-  walkSpeed: 'slow' | 'normal';
+  walkSpeed: 'slow' | 'normal' | 'fast';
+  lookSensitivity: number;
+  personHeight: number;
   /** 로그인 없이 쓸 때 사용성 실험 참여. */
   guestResearch: boolean;
 }
 
 const KEY = 'noahbom.prefs.v1';
-const DEFAULTS: Prefs = { mascot: true, editorTourSeen: false, wallTourSeen: false, sound: false, motion: 'system', fov: 70, walkSpeed: 'slow', guestResearch: false };
+const DEFAULTS: Prefs = { mascot: true, editorTourSeen: false, welcomeSeen: false, wallTourSeen: false, sound: false, motion: 'system', fov: 70, walkSpeed: 'normal', lookSensitivity: 100, personHeight: 172, guestResearch: false };
 
 function read(): Prefs {
   try {

@@ -9,14 +9,17 @@ export type GuideStep = 'catalog' | 'item' | 'place' | 'back' | 'analysis' | 're
 interface Props {
   step: GuideStep;
   item?: Furniture;
+  onInventory?: () => void;
   result?: string;
   issue?: string;
   onClose: () => void;
 }
 
-function instruction({ step, item, result, issue }: Props, mascot: boolean): [number, Mood, string, string] {
+function instruction({ step, item, result, issue, onInventory }: Props, mascot: boolean): [number, Mood, string, string] {
   switch (step) {
-    case 'catalog': return [1, 'idle', mascot ? '반가워요, 노아예요!' : '가구 상자부터 열어 봐요', '가구는 끌어서 놓을 수 있어요. 먼저 책상 그림을 눌러 볼까요?'];
+    case 'catalog':
+      if (onInventory) return [1, 'push', '내 가구를 놓아 볼까요?', '책상을 눌러 하나씩 놓거나, 가진 가구를 한 번에 골라 보세요.'];
+      return [1, 'idle', mascot ? '반가워요, 노아예요!' : '가구 상자부터 열어 봐요', '가구는 끌어서 놓을 수 있어요. 먼저 책상 그림을 눌러 볼까요?'];
     case 'item':
       if (item?.kind === 'desk') return [2, 'stepback', '방 안의 책상을 톡 눌러요', '의자가 얼마나 빠지는지 볼 수 있어요.'];
       if (item?.kind === 'wardrobe') return [2, 'stepback', '방 안의 옷장을 눌러 보세요', '옷장 문이 어떻게 열리는지 볼 수 있어요.'];
@@ -30,7 +33,8 @@ function instruction({ step, item, result, issue }: Props, mascot: boolean): [nu
 
 export function NoaTutorial(props: Props) {
   const { mascot } = usePrefs();
-  return <NoaGuide step={props.step} label="가구 배치" instruction={instruction(props, mascot)} total={4} onClose={props.onClose}/>;
+  return <NoaGuide step={props.step} label="가구 배치" instruction={instruction(props, mascot)} total={4} onClose={props.onClose}
+    onNext={props.step === 'catalog' ? props.onInventory : undefined}/>;
 }
 
 interface GuideProps {
@@ -147,7 +151,7 @@ export function NoaGuide(props: GuideProps) {
           </div>
         </div>
         {props.onNext && <button className="guide-next" type="button" aria-describedby="noa-instruction" onClick={props.onNext}>
-          {number === props.total ? '직접 해볼게요' : '다음'}
+          가구 일괄 등록
         </button>}
       </div>
     </div>

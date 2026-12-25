@@ -1,11 +1,13 @@
+import { scanBridge } from '../lib/native';
 import { useEffect, useRef, useState } from 'react';
 import { LayoutSession, readScan, scanPlan, withJosa, type RoomScan } from '@noahbom/engine';
 import { PlanSvg } from '../components/PlanSvg';
 import fixture from '../fixtures/scan.json';
 import { useAuth } from '../lib/auth';
+import type { RoomDoc } from '../lib/doc';
 import { errorText } from '../lib/api';
 import { usePrefs } from '../lib/prefs';
-import { findScanRoom, type RoomMeta } from '../lib/rooms';
+import { localRooms, findScanRoom, type RoomMeta } from '../lib/rooms';
 import { Link, navigate } from '../lib/router';
 import { useStore } from '../lib/useStore';
 
@@ -54,11 +56,7 @@ export function Scan() {
       // 저장 직전에 한 번 더: 다른 탭에서 같은 스캔을 막 가져왔을 수 있다.
       const dup = await findScanRoom(store, scan.scanId);
       if (dup) { navigate('/rooms/' + dup.id, { replace: true }); return; }
-      const { room, layout } = plan;
-      const saved = await store.create(sample ? '스캔 예시 방' : '스캔한 내 방', {
-        v: 2, phase: 'room', startFrom: 'current', room, scan,
-        setup: new LayoutSession(room, layout).snapshot(),
-      });
+      const saved = await store.create(sample ? '스캔 예시 방' : '스캔한 내 방', scanDocument(scan));
       if (!auth.user) auth.setBrowsing(true);
       navigate('/rooms/' + saved.id, { replace: true });
     } catch (e) {
@@ -110,4 +108,48 @@ export function Scan() {
       </section>
     </main>
   );
+}
+
+function scanDocument(scan: RoomScan): RoomDoc {
+  const { room, layout } = scanPlan(scan);
+  return {
+    v: 2, phase: 'room', startFrom: 'current', room, scan,
+    setup: new LayoutSession(room, layout).snapshot(),
+  };
+}
+
+async function receiveScan() {
+  if (!scanBridge) throw new Error('스캐너를 열어 주세요.');
+  const raw = await scanBridge.postMessage({ type: 'ready' });
+  if (raw === null) return '/rooms';
+  let scan: RoomScan;
+  try { scan = readScan(raw); }
+  catch { throw new Error('스캔한 치수나 책상 위치를 확인할 수 없어요. 다시 측정해 주세요.'); }
+  const room = await localRooms.create('스캔한 내 방', scanDocument(scan));
+  await scanBridge.postMessage({ type: 'saved', scanId: scan.scanId });
+  return '/rooms/' + room.id;
+}
+
+export function NativeScan() {
+  const [error, setError] = useState('');
+  const [attempt, retry] = useState(0);
+  const pending = useRef<Promise<string> | null>(null);
+  useEffect(() => {
+    let live = true;
+    pending.current ??= receiveScan();
+    pending.current.then(path => {
+      if (live) navigate(path, { replace: true });
+    }, e => {
+      if (live) { pending.current = null; setError(e instanceof Error ? e.message : errorText(e)); }
+    });
+    return () => { live = false; };
+  }, [attempt]);
+  return <main className="scan-page"><section className="scan-sheet">
+    {error ? <>
+      <h1>방을 열지 못했어요</h1><p role="alert">{error}</p>
+      <button className="btn primary" onClick={() => { setError(''); retry(n => n + 1); }}>다시 시도</button>
+      <Link to="/rooms" replace>저장한 방 관리하기</Link>
+      <button className="link" onClick={() => void scanBridge?.postMessage({ type: 'close' })}>스캐너로 돌아가기</button>
+    </> : <p role="status">내 방을 열고 있어요…</p>}
+  </section></main>;
 }

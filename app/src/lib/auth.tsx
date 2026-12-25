@@ -1,3 +1,4 @@
+import { scanBridge } from './native';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ApiError, api, onUnauthorized } from './api';
 
@@ -39,7 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [offline, setOffline] = useState(false);
   const [expired, setExpired] = useState(false);
-  const [browsing, setBrowsingState] = useState(() => localStorage.getItem(BROWSE_KEY) === '1');
+  const [browsing, setBrowsingState] = useState(() => !!scanBridge || localStorage.getItem(BROWSE_KEY) === '1');
 
   const setBrowsing = useCallback((v: boolean) => {
     setBrowsingState(v);
@@ -47,6 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refresh = useCallback(async (): Promise<User | null> => {
+    if (scanBridge) { setStatus('guest'); setOffline(true); return null; }
     try {
       const r = await api<{ user?: User | null }>('/api/auth/me', { quiet401: true });
       const u = r.user ?? null;

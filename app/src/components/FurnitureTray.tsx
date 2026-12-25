@@ -12,6 +12,7 @@ interface Props {
   onChoose: (kind: FurnitureKind) => void;
   onDrag: (kind: FurnitureKind, x: number, y: number, drop: boolean) => void;
   onCancel: () => void;
+  onInventory: (custom: boolean) => void;
   onWalls: () => void;
 }
 
@@ -23,7 +24,7 @@ export function CategoryTabs({ category, onCategory }: Pick<Props, 'category' | 
     </div>;
 }
 
-export function FurnitureTray({ category, onCategory, guiding, onChoose, onDrag, onCancel, onWalls }: Props) {
+export function FurnitureTray({ category, onCategory, guiding, onChoose, onDrag, onCancel, onWalls, onInventory }: Props) {
   const start = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
 
@@ -39,9 +40,13 @@ export function FurnitureTray({ category, onCategory, guiding, onChoose, onDrag,
   }
 
   return <div className="catalog">
-    <div className="item-head"><b>가구 상자</b><small>끌어 놓거나 톡 눌러요</small>
-      <button type="button" className="wall-edit" onClick={onWalls}><PanelsTopLeft size={16}/>벽 설정</button>
+    <div className="item-head"><b>가구 상자</b>
+      <button type="button" className="wall-edit" onClick={onWalls}><PanelsTopLeft size={16}/>방 구조·인테리어</button>
     </div>
+    {!guiding && <div className="tray-actions">
+      <button type="button" onClick={() => onInventory(false)}>가구 일괄 등록</button>
+      <button type="button" onClick={() => onInventory(true)}>+ 직접 만들기</button>
+    </div>}
     <CategoryTabs category={category} onCategory={onCategory}/>
     <div className="tiles">
       {CATEGORIES[category].map(kind => {

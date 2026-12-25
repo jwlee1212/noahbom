@@ -4,6 +4,7 @@ import { errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { demoDoc } from '../lib/doc';
 import { track } from '../lib/events';
+import { getPrefs, setPrefs } from '../lib/prefs';
 import { localRooms } from '../lib/rooms';
 import { Link, navigate } from '../lib/router';
 import { Diorama, Wordmark } from '../components/StudioArt';
@@ -18,6 +19,10 @@ async function openDemo(): Promise<string> {
 
 export function Welcome() {
   const auth = useAuth();
+  const [greeting] = useState(() => !auth.user && !auth.browsing && !getPrefs().welcomeSeen && getPrefs().mascot);
+  useEffect(() => {
+    if (greeting) setPrefs({ welcomeSeen: true });
+  }, [greeting]);
   useEffect(() => { if (auth.status === 'user') navigate('/rooms', { replace: true }); }, [auth.status]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,11 +46,18 @@ export function Welcome() {
   };
   return <main className="intro">
     <header><Wordmark/>{!auth.offline && <Link to="/login">로그인 <ChevronRight size={15}/></Link>}</header>
-    <div className="intro-body">
+    <div className="intro-body" data-welcome={greeting || undefined}>
       <div className="pitch">
-        <p className="journey-kicker">내 방 가구 배치 시뮬레이터</p>
-        <h1>옮기기 전에,<br/>내 방에 <em>놓아봄</em></h1>
-        <p>내 방 치수로 가구를 배치하고,<br/>문이 열리는지, 지나다닐 수 있는지 확인해요.</p>
+        {greeting ? <>
+          <p className="journey-kicker">놓아봄에 오신 걸 환영해요!</p>
+          <h1>반가워요!<br/>저는 <em>노아</em>예요.</h1>
+          <p>무거운 가구를 옮기기 전에<br/>내 방 도면에 먼저 놓아 봐요.</p>
+          <p className="noa-promise">방문이 잘 열리는지, 지나다닐 자리가 충분한지 제가 함께 확인해 드릴게요.</p>
+        </> : <>
+          <p className="journey-kicker">내 방 가구 배치 시뮬레이터</p>
+          <h1>옮기기 전에,<br/>내 방에 <em>놓아봄</em></h1>
+          <p>내 방 치수로 가구를 배치하고,<br/>문이 열리는지, 지나다닐 수 있는지 확인해요.</p>
+        </>}
       </div>
       <Diorama host/>
       <div className="entry">

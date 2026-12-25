@@ -290,7 +290,9 @@ export function RoomPage({ id }: { id: string }) {
   if (doc.phase === 'room') {
     return (
       <>
-        <RoomSetup initial={doc.room} furniture={doc.setup?.working.furniture} scanned={!!doc.scan} onHome={home} startFrom={doc.startFrom} title={name}
+        <RoomSetup status={badge} onDraft={room => updateDoc({ ...doc, room,
+            ...(doc.setup ? { setup: { ...doc.setup, room } } : {}) })}
+          initial={doc.room} furniture={doc.setup?.working.furniture} scanned={!!doc.scan} onHome={home} startFrom={doc.startFrom} title={name}
           onNext={(room: Room) => {
             if (doc.startFrom === 'empty') goPhase({ ...doc, room, phase: 'plan', plan: doc.plan ?? DEFAULT_PLAN });
             else goPhase({ ...doc, room, phase: 'furniture', ...(doc.setup ? { setup: { ...doc.setup, room } } : {}) });
@@ -322,6 +324,7 @@ export function RoomPage({ id }: { id: string }) {
   if (editingWalls) {
     return <>
       <RoomSetup editing initial={session.room} furniture={session.working.furniture} title={name}
+        earlierLayouts={[session.original.furniture, ...session.listSaves().map(save => save.layout.furniture)]}
         onHome={() => setEditingWalls(false)}
         onNext={room => {
           session.updateWalls(room);
@@ -330,7 +333,7 @@ export function RoomPage({ id }: { id: string }) {
             ? { ...doc, room: session.room, session: snap, ...(doc.setup ? { setup: { ...doc.setup, room: session.room } } : {}) }
             : { ...doc, room: session.room, setup: snap });
           setEditingWalls(false);
-          say('벽 설정을 반영했어요');
+          say('방 설정을 반영했어요');
         }}/>
       {extras}
     </>;

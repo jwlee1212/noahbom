@@ -3,11 +3,12 @@ import { getPrefs, setPrefs } from '../lib/prefs';
 import { NoaTutorial, type GuideStep } from './NoaTutorial';
 import { FurnitureMotion } from './FurnitureMotion';
 import { useTabSlide } from './useTabSlide';
+import { Inventory } from './Inventory';
 import { FurnitureTray } from './FurnitureTray';
 import { ObjectArt } from './StudioArt';
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import {
-  actionsOf, allClearances, analyzePassage, chairPull, checkPlacement, doorOpening, evaluate, fixtureRect, footprint, furnitureName,
+  actionsOf, hasFurnitureDoors, allClearances, analyzePassage, chairPull, checkPlacement, doorOpening, evaluate, fixtureRect, footprint, furnitureName,
   issueFigure, leafAt, m2, minimalMoves, parseActionId, pointRectDistance, resizeForMeasure, snapToWalls, sweepTo, withJosa,
   type ApplyResult, type SizeTrial, type Evaluation, type Furniture, type FurnitureKind, type Issue, type Layout, type LayoutOp, type LayoutSession,
   type MoveCandidate, type MoveSearch, type Point, type Rect, type Room, type Rotation,
@@ -163,6 +164,7 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
   const [drawer, setDrawer] = useState<'items' | 'sizes' | 'analysis' | 'saved'>('items');
   const [expanded, setExpanded] = useState(false);
   const sheet = useRef<HTMLElement>(null);
+  const [inventory, setInventory] = useState<'batch' | 'custom' | null>(null);
   const [category, setCategory] = useState<Category>('기본');
   const [kindTab, setKindTab] = useState<FurnitureKind>('bed');
   const [saveName, setSaveName] = useState('');
@@ -238,7 +240,7 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
   }, [chairsOut, opened, room, shown, session]);
   const poseOf = (f: Furniture): Pose | undefined => {
     if (f.kind === 'desk') return motionState.reach.has(f.id) ? { chair: motionState.reach.get(f.id)! } : undefined;
-    if (f.kind !== 'wardrobe') return undefined;
+    if (!hasFurnitureDoors(f)) return undefined;
     if (f.doorType === 'sliding') return slid.includes(f.id) ? { slide: true } : undefined;
     const leaves = actionsOf(room, shown, session.criteria, new Set([f.id])).filter(a => a.swing).map(a => motionState.open.get(a.id) ?? 0);
     return leaves.some(a => a > 0) ? { leaves } : undefined;
@@ -286,9 +288,9 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
       mark();
       return;
     }
-    if (f?.kind === 'wardrobe' || door) {
+    if ((f && hasFurnitureDoors(f)) || door) {
       const id = (f ?? door)!.id;
-      if (opened.includes(id)) { setOpened(l => l.filter(x => x !== id)); mark(); say(f ? '옷장 문을 닫았어요' : '방문을 닫았어요'); return; }
+      if (opened.includes(id)) { setOpened(l => l.filter(x => x !== id)); mark(); say(f ? furnitureName(f) + ' 문을 닫았어요' : '방문을 닫았어요'); return; }
       const open = new Map(motionState.open);
       const results = actionsOf(room, shown, crit, new Set([id])).filter(a => a.swing).map(a => {
         const o = doorOpening(room, shown, a.id, { chairsOut: motionState.desks, doorsOpen: open }, crit);
@@ -421,7 +423,7 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
     const name = nextName(kind, working.furniture) ?? (kind === 'wardrobe' && p.doorType === 'sliding' ? '슬라이딩 옷장' : undefined);
     return {
       id: `${kind}-${Date.now().toString(36)}`, kind, width: p.width, depth: p.depth, x: 0, y: 0, rotation: 0,
-      ...(name ? { name } : {}), ...(p.doorType ? { doorType: p.doorType } : {}), owned: mode === 'setup',
+      ...(name ? { name } : {}), ...(p.doorType ? { doorType: p.doorType } : {}), owned: mode === 'setup', src: {width:'spec',depth:'spec'},
     };
   };
 
@@ -519,7 +521,7 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
     const f = working.furniture.find(o => o.id === d.id);
     if (!f) return;
     if (!d.moved) {
-      if (f.kind === 'desk' || f.kind === 'wardrobe') poke(f.id);
+      if (f.kind === 'desk' || hasFurnitureDoors(f)) poke(f.id);
       return;
     }
     const ms = Math.round(performance.now() - d.startedAt);
@@ -596,7 +598,7 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
   };
   const guideTap = (f: Furniture) => {
     setSelected(f.id);
-    if (f.kind === 'desk' || f.kind === 'wardrobe') poke(f.id);
+    if (f.kind === 'desk' || hasFurnitureDoors(f)) poke(f.id);
     setTour('analysis');
   };
   const chooseKind = (kind: FurnitureKind) => {
@@ -775,14 +777,14 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
             onClick={() => { setExpanded(v => !v); if (sheet.current) sheet.current.scrollTop = 0; }}>
             {expanded ? <ChevronDown size={19}/> : <ChevronUp size={19}/>}{active === 'selected' && (expanded ? '접기' : '상세 설정')}
           </button>}
-          {active === 'items' && <FurnitureTray onWalls={onWalls} category={category} onCategory={setCategory} guiding={tour === 'catalog'} onDrag={dragFromTray} onCancel={() => setPickup(null)}
+          {active === 'items' && <FurnitureTray onInventory={custom => setInventory(custom ? 'custom' : 'batch')} onWalls={onWalls} category={category} onCategory={setCategory} guiding={tour === 'catalog'} onDrag={dragFromTray} onCancel={() => setPickup(null)}
             onChoose={chooseKind} />}
 
           {sel && !readOnly && (
             <div key={sel.id} className="group card chosen">
               <div className="item-head">
                 <b>{furnitureName(sel)}</b>
-                <span className="muted">{sel.width}×{sel.depth}cm{sel.kind === 'wardrobe' ? (sel.doorType === 'sliding' ? ' · 슬라이딩' : ' · 여닫이') : ''}</span>
+                <span className="muted">{sel.width}×{sel.depth}cm{hasFurnitureDoors(sel) ? (sel.doorType === 'sliding' ? ' · 슬라이딩' : ' · 여닫이') : ''}</span>
                 <button className="close-tool" aria-label="선택 해제" onClick={() => openDrawer('items')}><X size={18}/></button>
               </div>
               <div className="row selection-actions">
@@ -818,16 +820,28 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
                 </div>
               </div>
               <div className="row">
-                <NumberField label="폭" value={sel.width} min={30} max={400} onChange={v => commit({ type: 'resize', id: sel.id, width: v, depth: sel.depth }, sel.id)} />
-                <NumberField label={sel.kind === 'bed' ? '길이' : '깊이'} value={sel.depth} min={30} max={400} onChange={v => commit({ type: 'resize', id: sel.id, width: sel.width, depth: v }, sel.id)} />
+                <NumberField label="폭" value={sel.width} min={sel.kind === 'custom' ? 10 : 30} max={400} onChange={v => commit({ type: 'resize', id: sel.id, width: v, depth: sel.depth }, sel.id)} />
+                <NumberField label={sel.kind === 'bed' ? '길이' : '깊이'} value={sel.depth} min={sel.kind === 'custom' ? 10 : 30} max={400} onChange={v => commit({ type: 'resize', id: sel.id, width: sel.width, depth: v }, sel.id)} />
               </div>
+              {sel.kind === 'custom' && <fieldset className="inv-custom" disabled={sel.locked}>
+                <input className="text" aria-label="가구 이름" key={sel.name} defaultValue={furnitureName(sel)} maxLength={24}
+                  onBlur={e => {
+                    const name = e.target.value.trim() || furnitureName(sel);
+                    e.target.value = name;
+                    if (name !== furnitureName(sel)) commit({ type:'customize', id:sel.id, name, height:sel.height ?? 80, hinged:!!sel.doorType });
+                  }}/>
+                <NumberField label="높이" min={5} max={240} value={sel.height ?? 80}
+                  onChange={height => commit({ type:'customize', id:sel.id, name:furnitureName(sel), height, hinged:!!sel.doorType })}/>
+                <label className="check"><input type="checkbox" checked={!!sel.doorType}
+                  onChange={e => commit({ type:'customize', id:sel.id, name:furnitureName(sel), height:sel.height ?? 80, hinged:e.target.checked })}/>여닫이문 공간 확인</label>
+              </fieldset>}
               {mode === 'edit' && (
                 <div className="seg small ownership" role="group" aria-label="가진 가구인지">
                   <button type="button" aria-pressed={!!sel.owned} onClick={() => commit({ type: 'setOwned', id: sel.id, owned: true })}>가진 가구</button>
                   <button type="button" aria-pressed={!sel.owned} onClick={() => commit({ type: 'setOwned', id: sel.id, owned: false })}>새로 살 가구</button>
                 </div>
               )}
-              {mode === 'edit' && !sel.owned && !sel.locked ? (
+              {sel.kind === 'custom' ? null : mode === 'edit' && !sel.owned && !sel.locked ? (
                 <SizeGuide room={room} layout={working} f={sel} criteria={session.criteria}
                   onApply={t => { if (applySize(t, sel)) say(`${t.choice.label} 크기로 바꿔 놓았어요`); }}
                   onCandidates={list => { if (commit({ type: 'setCandidates', id: sel.id, candidates: list }, sel.id).ok) track('candidates', { n: list.length }); }}
@@ -967,7 +981,18 @@ export function Editor({ mode, session, onChange, onWalls, onFinishSetup, onBack
           </> : <button onClick={onBackToRoom}><ArrowLeft/>방 입력</button>}
         </nav>
       </div>
-      {tour && <NoaTutorial step={tour} item={guideItem} result={toast?.text} issue={issues[0]?.message} onClose={endTour} />}
+      {inventory && <Inventory room={room} working={working} custom={inventory === 'custom'}
+        onClose={() => setInventory(null)} onAdd={items => {
+          if (!commit({ type: 'addMany', furniture: items }).ok) return false;
+          setInventory(null);
+          openDrawer('items');
+          if (items.length === 1) setSelected(items[0]!.id);
+          say(`가구 ${items.length}개를 놓았어요. 실제 위치로 옮겨 주세요.`);
+          play('drop');
+          return true;
+        }}/>}
+      {tour && <NoaTutorial step={tour} item={guideItem}
+        onInventory={mode === 'setup' ? () => { endTour(); setInventory('batch'); } : undefined} result={toast?.text} issue={issues[0]?.message} onClose={endTour} />}
       {alt && (
         <AlternativesDialog room={room} working={working} onClose={() => setAlt(false)}
           onApply={layout => { setAlt(false); applyLayout(layout, '고른 안으로 바꿨어요. 되돌리기로 취소할 수 있어요'); }} />

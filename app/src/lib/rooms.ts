@@ -242,6 +242,8 @@ const lsRooms = {
   },
   async create(name: string, data: RoomDoc) {
     const db = loadLs();
+    const existing = data.scan && db.rooms.find(r => r.data.scan?.scanId === data.scan?.scanId);
+    if (existing) return structuredClone(existing);
     if (db.rooms.length >= LOCAL_LIMIT) throw limitError();
     const now = new Date().toISOString();
     const r: RoomFull = { id: `local-${db.next++}`, name, data, preview: previewOf(data), version: 0, createdAt: now, updatedAt: now };
@@ -322,6 +324,12 @@ export const localRooms: RoomStore & { count(): number; clear(): Promise<void>; 
     if (!(await useIdb())) return lsRooms.create(name, data);
     const { room, n } = await tx('readwrite', async s => {
       const n = await req(s.rooms.count());
+      // 재전송과 최초 수신이 겹쳐도 조회와 생성을 같은 쓰기 트랜잭션에서 처리한다.
+      if (data.scan) {
+        const rooms = await req(s.rooms.getAll() as IDBRequest<RoomFull[]>);
+        const existing = rooms.find(r => r.data.scan?.scanId === data.scan?.scanId);
+        if (existing) return { room: existing, n };
+      }
       if (n >= LOCAL_LIMIT) throw limitError();
       const now = new Date().toISOString();
       const room: RoomFull = { id: await nextId(s.meta), name, data, preview: previewOf(data), version: 0, createdAt: now, updatedAt: now };

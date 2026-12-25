@@ -1,56 +1,26 @@
-import type { Room, RoomWindow, Wall, WallSpan } from '@noahbom/engine';
-import { wallLength } from '../geom';
-import type { Mood } from './Mascot';
-import { NoaGuide } from './NoaTutorial';
+import { usePrefs } from '../lib/prefs';
 
-export type WallStep = 'windows' | 'windowSpot' | 'windowSize' | 'outlets' | 'outletSpot' | 'outletSize';
+export type WallStep = 'size' | 'doors' | 'extras';
 
-// Prefer an existing opening. Otherwise show a temporary example in a free stretch of wall.
-function exampleWindow(room: Room): RoomWindow {
-  if (room.windows?.[0]) return room.windows[0];
-  let best: WallSpan = { wall: 'top', offset: 0, length: 0 };
-  for (const wall of ['top', 'right', 'bottom', 'left'] as Wall[]) {
-    const end = wallLength(room, wall);
-    const taken = [...room.doors, ...(room.outlets ?? []), ...(room.blockedWalls ?? [])]
-      .filter(s => s.wall === wall).sort((a, b) => a.offset - b.offset);
-    let start = 0;
-    for (const s of [...taken, { offset: end, length: 0 }]) {
-      if (s.offset - start > best.length) best = { wall, offset: start, length: s.offset - start };
-      start = Math.max(start, s.offset + s.length);
-    }
-    if (best.length >= 120) break;
-  }
-  if (best.length < 20) best = { wall: 'top', offset: 0, length: room.width };
-  const length = Math.min(100, best.length);
-  return { wall: best.wall, offset: best.offset + Math.floor((best.length - length) / 2), length, sill: 90 };
-}
-
-export function wallPreview(room: Room, step: WallStep): Room {
-  if (step === 'windows') return room;
-  const win = exampleWindow(room);
-  const preview = room.windows?.length ? room : { ...room, windows: [win] };
-  if ((step !== 'outletSpot' && step !== 'outletSize') || room.outlets?.length) return preview;
-  const sill = win.sill ?? 90;
-  const outlet = { wall: win.wall, offset: win.offset + Math.floor((win.length - 10) / 2), length: 10,
-    height: sill >= 9 ? Math.min(30, sill - 4) : 220 };
-  return { ...preview, outlets: [outlet] };
-}
-
-export function WallTutorial({ step, room, onNext, onClose }: {
-  step: WallStep; room: Room; onNext: () => void; onClose: () => void;
+export function WallTutorial({ step, hasDoor, scanned, editing, onClose }: {
+  step: WallStep; hasDoor: boolean; scanned?: boolean; editing?: boolean; onClose: () => void;
 }) {
-  const instructions: Record<WallStep, [number, Mood, string, string]> = {
-    windows: [1, 'idle', '창문부터 눌러 볼까요?', '내 방의 벽을 함께 살펴봐요. 안내 중에는 방이 바뀌지 않아요.'],
-    windowSpot: room.windows?.length
-      ? [2, 'stepback', '창문을 톡 눌러요', '벽에 있는 창문을 다시 누르면 치수를 볼 수 있어요.']
-      : [2, 'push', '밝게 표시된 벽을 눌러요', '이렇게 누른 자리에 창문이 생겨요. 지금은 예시로 보여 드릴게요.'],
-    windowSize: [3, 'measure', '창문 크기를 맞춰요', '벽 끝에서 창까지의 거리와 창 폭을 적어요. 높이는 바닥부터 창 아래까지 재요.'],
-    outlets: [4, 'idle', '콘센트도 찾아볼까요?', '콘센트를 고르면 창문 아래에도 위치를 표시할 수 있어요.'],
-    outletSpot: room.outlets?.length
-      ? [5, 'stepback', '콘센트를 눌러 보세요', '작은 점 두 개가 있는 표시가 콘센트예요.']
-      : [5, 'push', '여기에 콘센트를 놓아 봐요', '벽을 누른 뒤 숫자로 위치를 더 정확히 맞출 수 있어요.'],
-    outletSize: [6, 'compare', '가림 알림을 고를 수 있어요', '높이는 바닥부터 콘센트 가운데까지 재요. 가구를 둘 수 없는 벽은 ‘비울 곳’으로 표시해요.'],
-  };
-  return <NoaGuide step={step} label="벽 설정" instruction={instructions[step]} total={6} onClose={onClose}
-    onNext={step === 'windowSize' || step === 'outletSize' ? onNext : undefined}/>;
+  const { mascot } = usePrefs();
+  const [number, pose, title, hint]: [number, string, string, string] = step === 'size'
+    ? [1, 'measure', scanned ? '스캔한 크기가 맞나요?' : '방 크기를 알려 주세요',
+      scanned ? '스캔한 값은 추정치예요. 직접 잰 길이가 있다면 고쳐 주세요.' : '벽 안쪽에서 반대쪽 벽 안쪽까지 잰 길이를 cm로 적어 주세요.']
+    : step === 'doors'
+    ? [2, 'push', hasDoor ? '문이 어느 쪽으로 열리나요?' : '방문은 어디에 있나요?',
+      hasDoor ? '도면의 곡선을 보고 열리는 방향과 경첩을 맞춰 주세요. 구조물과 인테리어는 나중에 설정해도 돼요.' : '도면에서 문이 있는 벽을 톡 누르거나 아래에서 방문을 추가해 주세요.']
+    : [3, 'compare', '더 표시할 곳이 있나요?', '창문이나 콘센트는 벽에, 기둥이나 붙박이장은 바닥에 놓아요. 벽지와 조명도 골라 보세요.'];
+  return <section className="wall-coach" aria-label="방 설정 안내">
+    {mascot && <img src={`/noa/noa-${pose}.png`} alt=""/>}
+    <div>
+      <div className="wall-coach-head">
+        <span>{mascot ? '노아' : '방 설정'} · {editing ? number - 1 : number}/{editing ? 2 : 3}{step === 'extras' && ' · 선택'}</span>
+        <button className="link" type="button" onClick={onClose}>안내 건너뛰기</button>
+      </div>
+      <div role="status" aria-atomic="true"><h1>{title}</h1><p>{hint}</p></div>
+    </div>
+  </section>;
 }

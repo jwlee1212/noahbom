@@ -107,3 +107,19 @@ html[data-motion=reduce] .planner-journey .progress>div {transition:none}
   .studio .topbar .btn.icon {width:32px}
   .studio .topbar .btn.primary {padding-inline:6px; font-size:12px}
 }
+
+.intro-body[data-welcome] .host {width:37%;right:0;transform-origin:50% 90%}
+.pitch .noa-promise {
+  position:relative;max-width:380px;padding:14px 18px;border-radius:18px 18px 4px 18px;
+  background:var(--surface);color:var(--navy);font-size:15px;font-weight:600;
+  box-shadow:0 4px 16px #6246140d;border:1px solid var(--line);text-wrap:pretty;word-break:keep-all
+}
+@keyframes noa-hello {0% {opacity:0;transform:translateY(10px) scale(.93)} 50% {transform:rotate(6deg)} 80% {transform:rotate(-3deg)} 100% {transform:none;opacity:1}}
+@media(prefers-reduced-motion:no-preference) {
+  html:not([data-motion=reduce]) .intro-body[data-welcome] .host {animation:noa-hello .78s ease-out both}
+}
+@media(max-width:760px) {
+  .intro-body[data-welcome] .pitch p:not(.journey-kicker) {font-size:15px;margin:10px auto 0}
+  .intro-body[data-welcome] .pitch .noa-promise {padding:10px 14px;font-size:14px;max-width:320px}
+  .intro-body[data-welcome] .diorama {width:min(96%,29svh)}
+}

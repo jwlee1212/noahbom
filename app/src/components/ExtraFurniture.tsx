@@ -1,14 +1,14 @@
 import type { Furniture } from '@noahbom/engine';
 import { partsFor, type ExtraKind } from '../furnitureDesign';
 
-type Model = Pick<Furniture, 'width' | 'depth' | 'tone'> & { kind: ExtraKind };
+type Model = Pick<Furniture, 'width' | 'depth' | 'tone' | 'height' | 'doorType'> & { kind: ExtraKind };
 
 // Project the same model onto the icon or compress height inside its true floor footprint.
 export function ExtraFurniture({ model, icon = false }: { model: Model; icon?: boolean }) {
   const parts = partsFor(model);
   const height = Math.max(...parts.map(p => p.y+p.h));
   const { width: W, depth: D, kind } = model;
-  const rise = kind === 'bookshelf' ? .68 : kind === 'tvstand' ? .58 : .38;
+  const rise = height >= 120 ? .68 : height >= 80 || kind === 'tvstand' ? .55 : .38;
   const project = (x: number, z: number, y: number) => icon
     ? [x-z, (x+z)*.43-y] as const
     : [x, z*(1-rise)+D*rise*(1-y/height)] as const;

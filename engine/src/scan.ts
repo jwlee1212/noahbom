@@ -67,7 +67,8 @@ export function scanPlan(scan: RoomScan): { room: Room; layout: Layout } {
   const depth = Math.round(scan.room.depth);
   const furniture = scan.furniture.map(d => {
     const desk: Furniture = {
-      id: d.id, kind: d.kind, owned: true, rotation: d.rotation,
+      id: d.id, kind: d.kind, owned: true, rotation: d.rotation, height: Math.round(d.height),
+      src: { width: 'scan', depth: 'scan', pos: 'scan' },
       width: Math.round(d.width), depth: Math.round(d.depth), x: Math.round(d.x), y: Math.round(d.y),
     };
     const { w, h } = footprint(desk);
@@ -75,5 +76,5 @@ export function scanPlan(scan: RoomScan): { room: Room; layout: Layout } {
     desk.y = Math.min(desk.y, depth - h);
     return desk;
   });
-  return { room: { width, depth, doors: [] }, layout: { furniture } };
+  return { room: { width, depth, doors: [], src: { size: 'scan' } }, layout: { furniture } };
 }

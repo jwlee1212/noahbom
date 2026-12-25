@@ -6,7 +6,8 @@ describe('iPhone 방 스캔', () => {
   it('실측되지 않은 방문을 만들지 않고 책상 원본과 편집본을 분리한다', () => {
     const scan = readScan(sample);
     const { room, layout } = scanPlan(scan);
-    expect(room).toEqual({ width: 320, depth: 400, doors: [] });
+    expect(room).toEqual({ width: 320, depth: 400, doors: [], src: { size: 'scan' } });
+    expect(layout.furniture[0]).toMatchObject({ height: 74, src: { width: 'scan', depth: 'scan', pos: 'scan' } });
     const session = new LayoutSession(room, layout);
     expect(session.apply({ type: 'place', id: 'desk-1', x: 92, y: 0 }).ok).toBe(true);
     expect(session.working.furniture[0]?.x).toBe(92);
